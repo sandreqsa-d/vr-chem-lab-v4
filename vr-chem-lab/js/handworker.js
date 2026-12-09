@@ -1,4 +1,4 @@
-// Off-thread MediaPipe HandLandmarker supporting 2 hands simultaneously.
+// Fast off-thread MediaPipe HandLandmarker (256px input for zero-lag tracking).
 let model = null;
 
 onmessage = async ({ data }) => {
@@ -11,9 +11,9 @@ onmessage = async ({ data }) => {
           baseOptions: { modelAssetPath: data.model, delegate },
           runningMode: 'VIDEO',
           numHands: 2,
-          minHandDetectionConfidence: 0.45,
-          minHandPresenceConfidence: 0.45,
-          minTrackingConfidence: 0.45
+          minHandDetectionConfidence: 0.35,
+          minHandPresenceConfidence: 0.35,
+          minTrackingConfidence: 0.35
         });
         const blank = await createImageBitmap(new ImageData(64, 64));
         m.detectForVideo(blank, 1);

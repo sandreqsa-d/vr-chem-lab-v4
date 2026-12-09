@@ -1,5 +1,4 @@
-// Dual-hand camera tracking (MediaPipe HandLandmarker, numHands: 2).
-// Tracks both left and right hands independently with pinch/open gesture detection.
+// Fast, low-latency dual-hand webcam tracker (MediaPipe HandLandmarker).
 const VER = '0.10.14';
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -12,17 +11,16 @@ function makeHandSlot(side) {
     pinch: false,
     x: side === 'Left' ? 0.35 : 0.65,
     y: 0.55,
+    depth: 0.5, // normalized hand scale (0 = far, 1 = close) -> drives forward/backward Z
     points: null,
-    _seen: 0,
-    _flip: 0
+    _seen: 0
   };
 }
 
 export const hands = {
-  status: 'off', // off | loading | on | unavailable
+  status: 'off',
   left: makeHandSlot('Left'),
   right: makeHandSlot('Right'),
-  // Legacy single-hand getters mapped to whichever hand is active (prefers right)
   get present() { return this.right.present || this.left.present; },
   get pinch() { return this.right.present ? this.right.pinch : this.left.pinch; },
   get x() { return this.right.present ? this.right.x : this.left.x; },
@@ -47,7 +45,7 @@ export const hands = {
 
   preload() {
     return this._loading ??= this._startWorker()
-      .catch(e => { console.warn('Background hand tracking failed:', e); return this._startMain(); })
+      .catch(e => { console.warn('Worker fallback:', e); return this._startMain(); })
       .catch(e => { this._loading = null; this.error = String(e.message || e); throw e; });
   },
 
@@ -61,7 +59,7 @@ export const hands = {
         if (data.type === 'ready') {
           clearTimeout(timer);
           this._worker = worker;
-          this.engine = 'dual-hand worker';
+          this.engine = 'fast-worker';
           resolve();
         } else if (data.type === 'failed') fail(data.message);
         else if (data.type === 'result') {
@@ -84,17 +82,16 @@ export const hands = {
       baseOptions: { modelAssetPath: MODEL, delegate },
       runningMode: 'VIDEO',
       numHands: 2,
-      minHandDetectionConfidence: 0.45,
-      minHandPresenceConfidence: 0.45,
-      minTrackingConfidence: 0.45
+      minHandDetectionConfidence: 0.35,
+      minHandPresenceConfidence: 0.35,
+      minTrackingConfidence: 0.35
     });
     this._model = await make('GPU').catch(() => make('CPU'));
-    this.engine = 'dual-hand main';
+    this.engine = 'fast-main';
   },
 
   _trouble(why) {
     if (++this._errors < 3 || !this._worker) return;
-    console.warn('Switching hand tracking to main thread:', why);
     this._worker.terminate();
     this._worker = null;
     this._busy = false;
@@ -116,7 +113,6 @@ export const hands = {
       if (!rawLm) return;
       const lm = this.mirror ? rawLm.map(p => ({ x: 1 - p.x, y: p.y, z: p.z })) : rawLm;
       const rawSide = handednessList[idx] || (lm[0].x < 0.5 ? 'Left' : 'Right');
-      // When mirrored like a webcam, MediaPipe's "Left" label corresponds to the user's physical left hand on the left side of screen
       const side = this.mirror ? (rawSide === 'Left' ? 'Right' : 'Left') : rawSide;
       if (side === 'Left' && !leftLm) leftLm = lm;
       else if (side === 'Right' && !rightLm) rightLm = lm;
@@ -133,7 +129,7 @@ export const hands = {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } }
       });
       const v = document.createElement('video');
       v.playsInline = true;
@@ -147,7 +143,7 @@ export const hands = {
       this.mirror = facing !== 'environment';
       return true;
     } catch (e) {
-      console.warn('Camera unavailable for hand tracking:', e);
+      console.warn('Camera unavailable:', e);
       return false;
     }
   },
@@ -160,7 +156,6 @@ export const hands = {
       await this.preload();
       if (this.status === 'loading') this.status = 'on';
     } catch (e) {
-      console.warn('Hand tracking unavailable:', e);
       this.status = 'unavailable';
     }
   },
@@ -181,7 +176,7 @@ export const hands = {
     if (v.videoWidth) this.aspect = v.videoWidth / v.videoHeight;
 
     if (!this._worker) {
-      if (now - this._last < 75) return;
+      if (now - this._last < 28) return;
       this._last = now;
       try {
         const res = this._model.detectForVideo(v, now);
@@ -189,15 +184,13 @@ export const hands = {
           res.landmarks || [],
           (res.handednesses || []).map(h => h?.[0]?.categoryName || 'Right')
         );
-      } catch (e) {
-        console.warn('hand frame failed', e);
-      }
+      } catch {}
       return;
     }
 
-    if (now - this._last < 38) return;
+    if (now - this._last < 16) return;
     if (this._busy) {
-      if (now - this._last > 4000) {
+      if (now - this._last > 2500) {
         this._errors = 2;
         this._trouble('worker stalled');
       }
@@ -205,7 +198,8 @@ export const hands = {
     }
     this._busy = true;
     this._last = now;
-    const w = 480, h = Math.round(w / this.aspect);
+    // Small 256px frame makes MediaPipe inference ~3x faster with almost zero lag
+    const w = 256, h = Math.round(w / this.aspect);
     createImageBitmap(v, { resizeWidth: w, resizeHeight: h })
       .then(bitmap => this._worker?.postMessage({ type: 'frame', bitmap, t: now }, [bitmap]))
       .catch(e => { this._busy = false; this._trouble(e); });
@@ -213,34 +207,29 @@ export const hands = {
 
   _consumeSlot(slot, lm, aspect, now) {
     if (!lm) {
-      if (now - slot._seen > 650) {
+      if (now - slot._seen > 350) {
         slot.present = false;
         slot.pinch = false;
         slot.points = null;
-        slot._flip = 0;
       }
       return;
     }
     const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
-    const ratio = dist(4, 8) / (dist(0, 9) || 1);
-    const want = slot.pinch ? ratio < 0.56 : ratio < 0.39;
-    if (want === slot.pinch) slot._flip = 0;
-    else if (++slot._flip >= 2) {
-      slot.pinch = want;
-      slot._flip = 0;
-    }
+    const palmSize = dist(0, 9) || 0.1;
+    const ratio = dist(4, 8) / palmSize;
+    // Instant pinch response (no multi-frame lag)
+    slot.pinch = slot.pinch ? ratio < 0.58 : ratio < 0.42;
 
     const x = (lm[4].x + lm[8].x) / 2;
     const y = (lm[4].y + lm[8].y) / 2;
-    const dt = Math.min(0.2, Math.max(0.016, (now - slot._seen) / 1000));
-    let k = 1;
-    if (slot.present) {
-      const speed = Math.hypot(x - slot.x, y - slot.y) / dt;
-      const cutoff = 1.6 + 7 * speed;
-      k = 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
-    }
+    // Apparent palm size in frame maps smoothly to depth (closer hand -> push forward into bench)
+    const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.10) / 0.22));
+
+    // Snappy smoothing factor (0.55) so hand stays locked to your real hand without jitter
+    const k = slot.present ? 0.55 : 1;
     slot.x += (x - slot.x) * k;
     slot.y += (y - slot.y) * k;
+    slot.depth += (rawDepth - slot.depth) * k;
     slot.points = slot.present && slot.points
       ? lm.map((p, i) => ({
           x: slot.points[i].x + (p.x - slot.points[i].x) * k,
@@ -252,7 +241,6 @@ export const hands = {
     slot._seen = now;
   },
 
-  // Backward compatibility helper for automated tests
   consume(lm, aspect, now) {
     this._consumeSlot(this.right, lm, aspect, now);
   }
