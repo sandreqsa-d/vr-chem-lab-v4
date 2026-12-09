@@ -1,6 +1,4 @@
-// Hand tracking runs here, off the main thread, so it never stalls rendering.
-// Classic (not module) worker: MediaPipe loads its WebAssembly with importScripts.
-// If anything here fails, hands.js falls back to tracking on the main thread.
+// Off-thread MediaPipe HandLandmarker supporting 2 hands simultaneously.
 let model = null;
 
 onmessage = async ({ data }) => {
@@ -8,21 +6,36 @@ onmessage = async ({ data }) => {
     try {
       const { FilesetResolver, HandLandmarker } = await import(data.cdn + '/vision_bundle.mjs');
       const files = await FilesetResolver.forVisionTasks(data.cdn + '/wasm');
-      // Some phones create a GPU tracker that then fails on the first frame, so try one frame now.
       const make = async delegate => {
         const m = await HandLandmarker.createFromOptions(files, {
-          baseOptions: { modelAssetPath: data.model, delegate }, runningMode: 'VIDEO', numHands: 1 });
+          baseOptions: { modelAssetPath: data.model, delegate },
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.45,
+          minHandPresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45
+        });
         const blank = await createImageBitmap(new ImageData(64, 64));
-        m.detectForVideo(blank, 1); blank.close();
+        m.detectForVideo(blank, 1);
+        blank.close();
         return m;
       };
       model = await make('GPU').catch(() => make('CPU'));
       postMessage({ type: 'ready' });
-    } catch (e) { postMessage({ type: 'failed', message: String(e) }); }
+    } catch (e) {
+      postMessage({ type: 'failed', message: String(e) });
+    }
     return;
   }
   try {
-    postMessage({ type: 'result', landmarks: model.detectForVideo(data.bitmap, data.t).landmarks?.[0] || null });
-  } catch (e) { postMessage({ type: 'error', message: String(e) }); }
+    const res = model.detectForVideo(data.bitmap, data.t);
+    postMessage({
+      type: 'result',
+      landmarks: res.landmarks || [],
+      handedness: (res.handednesses || []).map(h => h?.[0]?.categoryName || 'Right')
+    });
+  } catch (e) {
+    postMessage({ type: 'error', message: String(e) });
+  }
   data.bitmap.close();
 };

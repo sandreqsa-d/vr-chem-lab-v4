@@ -1,466 +1,661 @@
-// Module 3: guided HCl + NaOH neutralization, on a virtual bench (VR) or on your real desk (AR).
-// Everything lives in "table space": the desk surface is y = 0 and the beaker starts at the origin.
+// Full 3D Interactive Chemistry Lab Bench:
+// - Dual-hand tracking with articulated nitrile-gloved doctor/chemist hands + white lab coat sleeves
+// - Multi-reagent bench (8+ reagents & volumetric glassware)
+// - Realistic pouring tilt + dynamic liquid stream
+// - Multi-stage particle reactions (rising CO2 bubbles, solid precipitate crystals, swirling vortex, vapor smoke)
+// - Prominent benchtop digital pH & temperature monitor + step-by-step protocol board + mistake error detection
 import * as THREE from '../vendor/three.module.min.js';
-import { panel, button, place, mesh, canvasMesh, EYE } from './ui.js';
-import { pH, indicatorColor, nature, ACID_ML, DOSES_ML, OVERSHOOT_ML } from './chem.js';
+import { panel, button, place, mesh, EYE } from './ui.js';
+import { REAGENTS, EXPERIMENTS } from './chem.js';
 import { hands } from './hands.js';
-import { bottleModel, beakerModel } from './models.js';
+import {
+  bottleModel,
+  beakerModel,
+  graduatedCylinderModel,
+  erlenmeyerModel,
+  phMonitorModel,
+  doctorHandRig
+} from './models.js';
 
-const BEAKER_H = 0.34, CAPACITY = 120, POUR_S = 1.8;
-const VR_TABLE = new THREE.Vector3(0, 0.95, -1.5);
-export const AR_SCALE = 0.45;      // beaker is about 15 cm tall on a real desk
-const CARRY = 0.45;                // height (table units) of the plane the hand moves on in AR
-const LIFT = 0.25;                 // how far a held object rises above where it stands
-const SNAP = 0.26, UNSNAP = 0.36;  // a held bottle jumps into pouring position this close to the beaker
-const HOLD_PRESS = 0.4;            // seconds a pinch must rest on a button (no accidental presses)
-const STEADY = { pitch: -0.66, table: new THREE.Vector3(0, 0, -0.52) };   // handheld layout
+const BEAKER_H = 0.28;
+const CAPACITY = 200;
+const POUR_S = 1.85;
+const VR_TABLE = new THREE.Vector3(0, 0.92, -1.5);
+const SNAP = 0.28;
+const UNSNAP = 0.38;
+const HOLD_PRESS = 0.35;
 
-const invisible = (w, h, d) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
-  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+const invisible = (w, h, d) => new THREE.Mesh(
+  new THREE.BoxGeometry(w, h, d),
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+);
 
-/** A grabbable object. restY = origin height when standing, mid = centre above the origin. */
-function item(name, restY, mid, x, hit, onSelect) {
+function item(name, restY, mid, x, z, hit, onSelect) {
   const g = new THREE.Group();
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.14, 16),
-    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.3, depthWrite: false }));
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.11, 20),
+    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false })
+  );
   shadow.rotation.x = -Math.PI / 2;
-  hit.position.y = mid; g.add(hit);
+  hit.position.y = mid;
+  g.add(hit);
   Object.assign(hit.userData, { id: name, onSelect });
-  g.userData = { name, restY, mid, home: new THREE.Vector3(x, restY, 0), hit, shadow };
+  g.userData = { name, restY, mid, home: new THREE.Vector3(x, restY, z), hit, shadow };
   g.position.copy(g.userData.home);
   return g;
 }
 
-function bottle(name, formula, word, color, x, onSelect) {
-  const g = item(name, 0.11, 0, x, invisible(0.28, 0.46, 0.22), onSelect);
-  g.add(bottleModel(color, formula, word));
-  return g;
-}
-
 export function createExperiment(vr, onEnd) {
-  const group = new THREE.Group();       // experiment root (world space)
-  const table = new THREE.Group();       // desk surface + everything on it
+  const group = new THREE.Group();
+  const table = new THREE.Group();
   group.add(table);
 
-  const bench = new THREE.Group();       // virtual bench, hidden on a real desk
-  bench.add(mesh(new THREE.BoxGeometry(1.8, 0.08, 0.5), '#c9d1e0', 0, -0.04, -0.05));
-  for (const x of [-0.82, 0.82]) bench.add(mesh(new THREE.BoxGeometry(0.08, 0.87, 0.4), '#59627c', x, -0.515, -0.05));
+  // Realistic Central Lab Island Table (matching reference images)
+  const bench = new THREE.Group();
+  const counterTop = new THREE.Mesh(
+    new THREE.BoxGeometry(2.55, 0.07, 1.12),
+    new THREE.MeshStandardMaterial({ color: '#272c36', roughness: 0.32, metalness: 0.15 })
+  );
+  counterTop.position.set(0, -0.035, 0);
+  counterTop.receiveShadow = true;
+
+  const goldTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(2.56, 0.012, 1.13),
+    new THREE.MeshStandardMaterial({ color: '#a1824a', roughness: 0.4, metalness: 0.5 })
+  );
+  goldTrim.position.set(0, -0.068, 0);
+
+  const cabinetBase = new THREE.Mesh(
+    new THREE.BoxGeometry(2.38, 0.85, 0.96),
+    new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.55 })
+  );
+  cabinetBase.position.set(0, -0.495, 0);
+  cabinetBase.receiveShadow = true;
+
+  // Cabinet drawer seams & handles
+  const seamMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.5 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.7, roughness: 0.3 });
+  for (let i = -2; i <= 2; i++) {
+    const sx = i * 0.44;
+    if (i > -2) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.82, 0.97), seamMat);
+      seam.position.set(sx - 0.22, -0.495, 0);
+      bench.add(seam);
+    }
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.014, 0.02), handleMat);
+    handle.position.set(sx, -0.18, 0.49);
+    bench.add(handle);
+  }
+  bench.add(counterTop, goldTrim, cabinetBase);
   table.add(bench);
 
-  const beaker = item('beaker', 0, 0.2, 0, invisible(0.34, 0.42, 0.3), () => pour());
-  const { group: glassware, liquid } = beakerModel(BEAKER_H, 0.15, CAPACITY);
+  // Central Reaction Beaker (200 mL Borosilicate)
+  const beaker = item('beaker', 0, 0.15, -0.08, 0.04, invisible(0.32, 0.36, 0.32), () => pour());
+  const { group: glassware, liquid } = beakerModel(BEAKER_H, 0.125, CAPACITY);
   beaker.add(glassware);
 
-  const acid = bottle('acid', 'HCl', 'ACID', '#e8434f', -0.43, () => pick(acid));
-  const base = bottle('base', 'NaOH', 'BASE', '#3f6fe8', 0.43, () => pick(base));
-  const items = [beaker, acid, base];
-  const stream = mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), '#dfefff'); stream.visible = false;
+  // Decorative reference glassware on bench (Graduated cylinder & Erlenmeyer flask)
+  const cyl = graduatedCylinderModel();
+  cyl.position.set(0.16, 0, -0.14);
+  const erl = erlenmeyerModel();
+  erl.position.set(0.36, 0, -0.08);
+  table.add(cyl, erl);
+
+  // Prominent Digital pH & Temperature Monitor on the right side of the bench
+  const phMeter = phMonitorModel();
+  phMeter.group.position.set(0.76, 0, -0.14);
+  phMeter.group.rotation.y = -0.22;
+  table.add(phMeter.group);
+
+  // Crowded Multi-Reagent Bench Layout (8 reagents across left, back, and right)
+  const benchLayout = [
+    ['hcl',    -0.96, -0.18],
+    ['naoh',   -0.72, -0.18],
+    ['cuso4',  -0.48, -0.22],
+    ['na2co3', -0.28, -0.26],
+    ['h2so4',  -0.88,  0.16],
+    ['agno3',  -0.62,  0.18],
+    ['caco3',   0.64,  0.18],
+    ['ind',     0.92,  0.16]
+  ];
+
+  const reagents = {};
+  const items = [beaker];
+
+  for (const [key, x, z] of benchLayout) {
+    const cfg = REAGENTS[key];
+    const restY = cfg.kind === 'dropper' ? 0.11 : cfg.kind === 'jar' ? 0.11 : 0.11;
+    const obj = item(key, restY, 0.04, x, z, invisible(0.24, 0.42, 0.24), () => pick(obj));
+    obj.add(bottleModel(cfg.color, cfg.formula, cfg.word, cfg.liquid, cfg.kind));
+    reagents[key] = obj;
+    items.push(obj);
+  }
+
+  // Pouring liquid stream
+  const stream = mesh(new THREE.CylinderGeometry(0.011, 0.014, 1, 10), '#38bdf8');
+  stream.visible = false;
+
+  // Target rings
   const flat = (inner, outer, color) => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 32),
-      new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-    m.rotation.x = -Math.PI / 2; m.visible = false; return m;
+    const m = new THREE.Mesh(
+      new THREE.RingGeometry(inner, outer, 36),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    return m;
   };
-  const halo = flat(0.15, 0.19, '#ffd23f'), charge = flat(0.18, 0.23, '#4dff88');
+  const halo = flat(0.12, 0.155, '#fbbf24');
+  const charge = flat(0.15, 0.195, '#22c55e');
   table.add(...items, ...items.map(i => i.userData.shadow), stream, halo, charge);
 
-  // ---- panels and buttons ---------------------------------------------------
-  const info = panel(1.85, 0.62);
-  const status = panel(0.62, 0.3, '#9fe8ff');
-  const meter = canvasMesh(0.62, 0.72);
-  const main = button('main', '', 0.62, 0.17, () => mainAction());
-  const second = button('second', '', 0.62, 0.17, () => secondAction(), '#ffffff');
-  const restart = button('restart', 'Restart', 0.46, 0.14, () => reset(), '#ffffff');
-  const handsBtn = button('hands', '', 0.5, 0.15, () => toggleHands(), '#ffffff');
-  const move = button('move', 'Move table', 0.46, 0.14, () => startPlacing(), '#ffffff');
-  const quit = button('quit', 'Exit', 0.4, 0.14, () => { reset(); onEnd('Session ended.'); }, '#ffffff');
-  const guesses = ['Red', 'Green', 'Purple'].map((colour, i) => button(`guess${i}`, colour, 0.46, 0.17,
-    () => { if (s.phase === 'predict') { s.guess = i; s.phase = 'pickAcid'; render(); } },
-    ['#e8434f', '#2fbf55', '#7a3fc4'][i], '#ffffff'));
+  // ---- Multi-Stage Reaction Particle Systems (Bubbles, Precipitate, Vapor) --
+  const BUBBLE_N = 90;
+  const bubbleGeo = new THREE.SphereGeometry(0.0065, 8, 8);
+  const bubbleMat = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff', transparent: true, opacity: 0.72, roughness: 0.05
+  });
+  const bubbleMesh = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_N);
+  bubbleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const bubbleData = Array.from({ length: BUBBLE_N }, () => ({
+    x: (Math.random() - 0.5) * 0.18,
+    y: Math.random() * 0.16,
+    z: (Math.random() - 0.5) * 0.18,
+    speed: 0.08 + Math.random() * 0.14,
+    phase: Math.random() * Math.PI * 2
+  }));
 
-  // hand skeleton (one draw call) + pinch cursor
-  const joints = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshBasicMaterial({ color: '#9fe8ff', depthTest: false, transparent: true, opacity: 0.8 }), 21);
-  joints.renderOrder = 900; joints.frustumCulled = false; joints.visible = false;
-  const cursor = new THREE.Mesh(new THREE.TorusGeometry(1, 0.2, 6, 18),
-    new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true }));
-  cursor.renderOrder = 901; cursor.visible = false;
-  // bones between the joints, so the tracked hand is easy to see
-  const BONES = [0,1, 1,2, 2,3, 3,4, 0,5, 5,6, 6,7, 7,8, 5,9, 9,10, 10,11, 11,12, 9,13, 13,14, 14,15, 15,16, 13,17, 17,18, 18,19, 19,20, 0,17];
-  const bones = new THREE.LineSegments(new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true }));
-  bones.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BONES.length * 3), 3));
-  bones.renderOrder = 899; bones.frustumCulled = false; bones.visible = false;
-  const spots = Array.from({ length: 21 }, () => new THREE.Vector3());
-  group.add(joints, cursor, bones);
+  const PRECIP_N = 110;
+  const precipGeo = new THREE.DodecahedronGeometry(0.0085, 0);
+  const precipMat = new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.65 });
+  const precipMesh = new THREE.InstancedMesh(precipGeo, precipMat, PRECIP_N);
+  precipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const precipData = Array.from({ length: PRECIP_N }, (_, idx) => {
+    const ang = (idx / PRECIP_N) * Math.PI * 10 + Math.random();
+    const rad = Math.sqrt(Math.random()) * 0.095;
+    return {
+      x: Math.cos(ang) * rad,
+      y: 0.01 + Math.random() * 0.025,
+      z: Math.sin(ang) * rad,
+      swirl: Math.random() * Math.PI * 2
+    };
+  });
 
-  let mode = 'vr', deskY = -0.45;
-  const place_ = { on: false, still: 0, last: new THREE.Vector3(), valid: false, left: 0 };
-  let touching = null;                   // finger currently on an object (handheld)
+  const VAPOR_N = 36;
+  const vaporGeo = new THREE.SphereGeometry(0.026, 8, 8);
+  const vaporMat = new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.22, depthWrite: false });
+  const vaporMesh = new THREE.InstancedMesh(vaporGeo, vaporMat, VAPOR_N);
+  vaporMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const vaporData = Array.from({ length: VAPOR_N }, () => ({
+    x: (Math.random() - 0.5) * 0.12,
+    y: Math.random() * 0.25,
+    z: (Math.random() - 0.5) * 0.12,
+    speed: 0.09 + Math.random() * 0.09
+  }));
+
+  beaker.add(bubbleMesh, precipMesh, vaporMesh);
+
+  // ---- Overhead Protocol Board, Error Alert & Controls ----------------------
+  const info = panel(2.15, 0.58, '#38bdf8');
+  const errorBanner = panel(1.9, 0.42, '#ef4444');
+  errorBanner.visible = false;
+
+  const status = panel(0.68, 0.28, '#38bdf8');
+  const main = button('main', '', 0.64, 0.16, () => mainAction(), '#38bdf8', '#04101f');
+  const switchExpBtn = button('switchExp', 'Switch Reaction', 0.56, 0.15, () => switchExperiment(), '#ffffff');
+  const restart = button('restart', 'Reset Bench', 0.48, 0.14, () => reset(), '#ffffff');
+  const handsBtn = button('hands', '', 0.54, 0.15, () => toggleHands(), '#ffffff');
+
+  // ---- Dual Articulated Gloved Doctor/Chemist Hands with Lab Coat Sleeves ---
+  const leftDoctorHand = doctorHandRig();
+  const rightDoctorHand = doctorHandRig();
+  leftDoctorHand.group.visible = false;
+  rightDoctorHand.group.visible = false;
+  group.add(leftDoctorHand.group, rightDoctorHand.group);
+
   const s = {};
+  let expIdx = 0;
 
-  function buttonsToWorld() {
-    [info, status, meter, main, second, restart, handsBtn, move, quit, ...guesses].forEach(o => o.scale.setScalar(1));
-  }
+  function setMode() {
+    table.visible = true;
+    table.position.copy(VR_TABLE);
+    table.scale.setScalar(1);
+    table.rotation.set(0, 0, 0);
 
-  /** 'vr': virtual bench with panels around it. 'ar': real desk, readouts locked to the view.
-      steady (handheld): the setup stays fixed on screen, so no placing and no drifting. */
-  function setMode(next, heightAboveDesk = 0.45, steady = false) {
-    mode = next; buttonsToWorld();
-    vr.state.steady = mode === 'ar' && steady ? STEADY.pitch : null;
-    bench.visible = mode === 'vr';
-    items.forEach(i => i.userData.shadow.visible = mode === 'ar');
-    move.visible = quit.visible = mode === 'ar';
-    handsBtn.visible = mode === 'vr';
-    if (mode === 'vr') {
-      place_.on = false;
-      table.visible = true; table.position.copy(VR_TABLE); table.scale.setScalar(1); table.rotation.set(0, 0, 0);
-      place(info, 0, 2.15, -1.9, group);
-      place(status, -0.83, 1.29, -1.55, group);
-      place(meter, 0.87, 1.43, -1.55, group);
-      place(main, 0, 1.745, -1.8, group);
-      place(second, 0.34, 1.745, -1.8, group);
-      place(restart, -0.83, 1.05, -1.4, group);
-      place(handsBtn, -0.83, 1.54, -1.55, group);
-      guesses.forEach((g, i) => place(g, (i - 1) * 0.49, 1.745, -1.8, group));
-    } else {
-      deskY = EYE.y - heightAboveDesk;
-      table.scale.setScalar(AR_SCALE);
-      for (const o of [info, status, meter]) { vr.head.add(o); o.rotation.set(0, 0, 0); }
-      for (const o of [main, second, restart, move, quit, ...guesses]) { table.add(o); o.rotation.set(-0.85, 0, 0); }
-      guesses.forEach((g, i) => g.position.set((i - 1) * 0.5, 0.07, 0.42));
-      // buttons stand along the front edge, so they stay inside the camera's view of the desk
-      main.position.set(0, 0.07, 0.42); second.position.set(0.34, 0.07, 0.42);
-      restart.position.set(-0.6, 0.07, 0.42); move.position.set(-0.6, 0.07, 0.42); quit.position.set(0.6, 0.07, 0.42);
-    }
+    place(info, 0, 2.08, -2.05, group);
+    place(errorBanner, 0, 1.72, -1.75, group);
+    place(status, -0.95, 1.48, -1.62, group);
+    place(handsBtn, -0.95, 1.72, -1.62, group);
+    place(restart, 0.95, 1.48, -1.62, group);
+    place(switchExpBtn, 0.95, 1.72, -1.62, group);
+    place(main, 0, 1.66, -1.92, group);
     reset();
-    if (mode !== 'ar') return;
-    if (vr.state.steady == null) return startPlacing();
-    place_.on = false; table.visible = true; table.rotation.set(0, 0, 0);
-    table.position.set(STEADY.table.x, deskY, STEADY.table.z);
-    render();
   }
 
-  /** Keep the view-locked readouts inside whatever part of the screen is visible. */
-  function layoutHud() {
-    const eyeAspect = (vr.state.stereo ? innerWidth / 2 : innerWidth) / innerHeight;
-    const hh = Math.tan(THREE.MathUtils.degToRad(vr.viewFov() / 2)) * (vr.state.stereo ? 0.74 : 0.97);
-    const hw = hh * eyeAspect;
-    const fit = (o, w, h, x, y) => { o.scale.setScalar(Math.min(w / o.geometry.parameters.width, h / o.geometry.parameters.height)); o.position.set(x, y, -1); };
-    fit(info, hw * 1.5, hh * 0.42, 0, hh * 0.8);
-    fit(meter, hw * 0.46, hh * 0.78, hw * 0.74, -hh * 0.1);
-    fit(status, hw * 0.42, hh * 0.32, -hw * 0.76, hh * 0.16);
+  function currentExp() {
+    return EXPERIMENTS[expIdx];
   }
 
-  // ---- state ----------------------------------------------------------------
   function reset() {
-    Object.assign(s, { phase: 'ready', acidMl: 0, baseMl: 0, dose: 0, held: null, byHand: false,
-      pouring: null, armed: true, wasPinch: false, history: [], hover: 0, guess: null,
-      input: null, offset: new THREE.Vector3(), snapped: false, press: null, pressed: 0 });
-    for (const i of items) { i.position.copy(i.userData.home); i.rotation.set(0, 0, 0); i.userData.falling = false; }
-    stream.visible = false; charge.visible = halo.visible = false; touching = null; setLiquid(); drawMeter(); render();
-  }
+    Object.assign(s, {
+      phase: 'ready',
+      stepIdx: 0,
+      volumeMl: 0,
+      currentColor: new THREE.Color('#38bdf8'),
+      targetColor: new THREE.Color('#38bdf8'),
+      pHVal: 7.0,
+      tempVal: 22.0,
+      bubbleIntensity: 0,
+      precipIntensity: 0,
+      vaporIntensity: 0,
+      held: null,
+      heldBySide: null,
+      byHand: false,
+      pouring: null,
+      armed: true,
+      wasPinchLeft: false,
+      wasPinchRight: false,
+      hover: 0,
+      input: null,
+      offset: new THREE.Vector3(),
+      snapped: false,
+      press: null,
+      pressed: 0,
+      errorTimer: 0
+    });
 
-  function startPlacing() {
-    reset(); Object.assign(place_, { on: true, still: 0, valid: false }); table.visible = false;
-    vr.gaze.grace = 0.8; render();
-  }
-  function confirmPlace() {
-    if (!place_.on || !place_.valid) return;
-    place_.on = false; vr.gaze.grace = 1.2; s.wasPinch = true;   // the placing pinch must not also grab
+    for (const i of items) {
+      i.position.copy(i.userData.home);
+      i.rotation.set(0, 0, 0);
+      i.userData.falling = false;
+    }
+    stream.visible = false;
+    charge.visible = false;
+    halo.visible = false;
+    errorBanner.visible = false;
+    setLiquid();
+    phMeter.updateDisplay(7.00, 22.0, 'READY — ADD REAGENT', '#38bdf8');
     render();
   }
 
-  const volume = () => s.acidMl + s.baseMl;
+  function switchExperiment() {
+    expIdx = (expIdx + 1) % EXPERIMENTS.length;
+    reset();
+  }
+
+  function triggerMistake(wrongKey, expectedKey) {
+    const wrongName = REAGENTS[wrongKey]?.name || wrongKey;
+    const expectedName = REAGENTS[expectedKey]?.name || expectedKey;
+    s.errorTimer = 4.5;
+    s.vaporIntensity = Math.min(1.0, s.vaporIntensity + 0.9);
+    s.bubbleIntensity = Math.min(1.0, s.bubbleIntensity + 0.8);
+    errorBanner.visible = true;
+    errorBanner.userData.set(
+      '⚠ LAB PROTOCOL ERROR — WRONG INGREDIENT!',
+      `You used ${wrongName} instead of ${expectedName}!\nReaction contaminated. Click "Reset Bench" or pick the right bottle.`
+    );
+    phMeter.updateDisplay(s.pHVal, s.tempVal + 14.5, 'ERR: CONTAMINATED', '#ef4444');
+  }
+
   function setLiquid() {
-    const h = volume() / CAPACITY * BEAKER_H;
-    liquid.visible = h > 0.001;
-    liquid.scale.y = Math.max(h, 0.001); liquid.position.y = h / 2 + 0.004;
-    liquid.material.color.set(indicatorColor(pH(s.acidMl, s.baseMl)));
+    const h = Math.min(1, s.volumeMl / CAPACITY) * (BEAKER_H * 0.88);
+    liquid.visible = h > 0.002;
+    liquid.scale.y = Math.max(h, 0.002);
+    liquid.position.y = h / 2 + 0.012;
+    liquid.material.color.copy(s.currentColor);
   }
-
-  function drawMeter() {
-    const { canvas: c, g, tex } = meter.userData, v = pH(s.acidMl, s.baseMl), empty = volume() === 0;
-    g.fillStyle = '#080d1c'; g.fillRect(0, 0, c.width, c.height);
-    g.strokeStyle = '#9fe8ff'; g.lineWidth = 6; g.strokeRect(3, 3, c.width - 6, c.height - 6);
-    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
-    g.font = '800 62px system-ui'; g.fillText(empty ? 'pH  —' : `pH ${v.toFixed(1)}`, c.width / 2, 74);
-    g.font = '800 30px system-ui'; g.fillStyle = empty ? '#fff' : indicatorColor(v);
-    if (!empty) g.fillRect(24, 88, c.width - 48, 42);
-    g.fillStyle = !empty && v > 4.5 && v < 8 ? '#000' : '#fff';
-    g.fillText(empty ? 'beaker empty' : nature(v), c.width / 2, 119);
-    const left = 16, w = (c.width - 32) / 15;
-    for (let i = 0; i <= 14; i++) { g.fillStyle = indicatorColor(i); g.fillRect(left + i * w, 142, w, 20); }
-    g.fillStyle = '#fff'; g.font = '700 20px system-ui';
-    for (const i of [0, 7, 14]) g.fillText(i, left + (i + 0.5) * w, 186);
-    if (!empty) g.fillRect(left + (v + 0.5) * w - 3, 136, 6, 32);
-    // titration curve: pH against mL of base added
-    const x0 = 38, y0 = c.height - 32, gw = c.width - 56, gh = y0 - 200;
-    g.strokeStyle = '#6b7aa8'; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, y0 - gh); g.lineTo(x0, y0); g.lineTo(x0 + gw, y0); g.stroke();
-    g.fillText('7', 22, y0 - gh / 2 + 7); g.fillText('base added (mL)', c.width / 2, c.height - 9);
-    g.strokeStyle = '#ffd23f'; g.lineWidth = 4; g.beginPath();
-    s.history.forEach(([ml, p], i) => { const x = x0 + ml / 55 * gw, y = y0 - p / 14 * gh; i ? g.lineTo(x, y) : g.moveTo(x, y); });
-    g.stroke(); g.fillStyle = '#ffd23f';
-    for (const [ml, p] of s.history) { g.beginPath(); g.arc(x0 + ml / 55 * gw, y0 - p / 14 * gh, 6, 0, 7); g.fill(); }
-    tex.needsUpdate = true;
-  }
-
-  const handsOn = () => hands.status === 'on';
-  const how = (other, handText) => handsOn() ? handText : vr.state.gazeOn ? `Look at ${other}` : `Tap ${other}`;
-  const btn = (b, label) => { b.visible = !!label; if (label) b.userData.setLabel(label); };
 
   function render() {
-    const v = pH(s.acidMl, s.baseMl).toFixed(1);
-    const over = 'Pinch it and hold it above the beaker';
-    const direct = handsOn() || !vr.state.gazeOn;
-    const grabIt = vr.state.gazeOn ? 'Pinch' : handsOn() ? 'Drag or pinch' : 'Drag';
-    const guessed = s.guess == null ? '' : s.guess === 1 ? 'You predicted GREEN: correct!' : `You predicted ${['RED', '', 'PURPLE'][s.guess]}. Neutral is GREEN.`;
-    const T = {
-      ready: ['Mission: neutralize an acid',
-        'You have 50 mL of hydrochloric acid, a bottle of sodium hydroxide and universal indicator in the beaker.\n' +
-        (direct ? `${grabIt} to move things. ${vr.state.gazeOn ? 'Open your hand' : 'Release'} to let go.` : 'Look at a button to press it.')],
-      predict: ['First, predict', 'When the acid is exactly neutralized, what colour will the beaker be?'],
-      pickAcid: ['Step 1 of 3: take the ACID', direct ? `${grabIt} the red HCl bottle.` : how('the red bottle', '')],
-      pourAcid: ['Step 2 of 3: pour 50 mL', direct ? 'Bring it close to the beaker and keep holding. It pours by itself.' : how('the beaker', '')],
-      pickBase: ['Step 3 of 3: add the BASE', `pH is ${v}: strongly acidic. ` + (direct ? `${grabIt} the blue NaOH bottle.` : how('the blue bottle', ''))],
-      pourBase: [`Add base: dose ${s.dose + 1} of ${DOSES_ML.length} (${DOSES_ML[s.dose]} mL)`,
-        (s.dose ? `pH is now ${v}. ` : '') + (direct
-          ? (s.dose ? 'Move away, then bring it back to the beaker.' : 'Bring it close to the beaker.')
-          : how(s.dose ? 'the beaker again' : 'the beaker', ''))],
-      neutral: ['Neutral! pH 7.0', 'H⁺ and OH⁻ joined into water. Salt is left dissolved.\nTry 1 mL more, or press Finish.'],
-      over: [`One extra mL: pH ${v}`, 'Near the neutral point, a tiny amount changes pH a lot. Press Finish.'],
-      takeaway: ['Results: pH 1.0 → 7.0', `${guessed}\nHCl + NaOH → NaCl + H₂O\nAn antacid does this to stomach acid. Dose matters: too much base overshoots.`]
-    };
-    if (place_.on) info.userData.set('Place the lab on your desk', !place_.valid ? 'Look down at a clear spot.'
-      : place_.left > 0 ? `Pinch now, or hold still: ${place_.left}` : 'Look where you want it. Pinch, or hold still.');
-    else info.userData.set(...T[s.phase]);
+    const exp = currentExp();
+    const step = exp.steps[s.stepIdx];
 
-    const done = s.phase === 'neutral' || s.phase === 'over';
-    btn(main, place_.on ? null : s.phase === 'ready' ? 'Begin' : done ? 'Finish experiment' : s.phase === 'takeaway' ? 'Run it again' : null);
-    btn(second, !place_.on && s.phase === 'takeaway' ? 'End session' : null);
-    main.position.x = second.visible ? -0.34 : 0;
-    guesses.forEach(g => g.visible = !place_.on && s.phase === 'predict');
-    restart.visible = !place_.on && !['ready', 'predict', 'takeaway'].includes(s.phase);
-    move.visible = mode === 'ar' && vr.state.steady == null && !place_.on && s.phase === 'ready';
-    quit.visible = mode === 'ar' && !place_.on && !['predict', 'takeaway'].includes(s.phase);
+    if (s.phase === 'ready') {
+      info.userData.set(
+        `Protocol: ${exp.title}`,
+        `${exp.equation}\nClick "Start Experiment" or grab ${REAGENTS[exp.steps[0].reagent].formula} to begin.`
+      );
+    } else if (s.phase === 'active' && step) {
+      info.userData.set(
+        step.title,
+        `${step.hint}\nBeaker Volume: ${Math.round(s.volumeMl)} mL  |  pH ${s.pHVal.toFixed(2)}  |  ${s.tempVal.toFixed(1)} °C`
+      );
+    } else if (s.phase === 'done') {
+      info.userData.set(
+        `✓ Experiment Complete — ${exp.title}`,
+        `Final pH: ${s.pHVal.toFixed(2)} | Peak Temp: ${s.tempVal.toFixed(1)} °C | Solid precipitate & gas evolution verified.`
+      );
+    }
 
-    // While a hand is visible, only pinching moves objects (no accidental gaze pick-ups).
-    const free = !s.pouring && !place_.on && !hands.present;
-    const picking = s.phase === 'pickAcid' || s.phase === 'pickBase';
-    acid.userData.hit.userData.disabled = base.userData.hit.userData.disabled = !(free && picking);
-    beaker.userData.hit.userData.disabled = !(free && s.held && !s.byHand && ['pourAcid', 'pourBase', 'neutral'].includes(s.phase));
+    main.visible = s.phase === 'ready' || s.phase === 'done';
+    if (main.visible) {
+      main.userData.setLabel(s.phase === 'ready' ? 'Start Experiment' : 'Run Again');
+    }
 
-    handsBtn.userData.setLabel({ off: 'Hands: off', loading: 'Hands: loading…', on: 'Hands: on', unavailable: 'Hands: retry' }[hands.status]);
-    status.userData.set('', hands.status === 'on'
-        ? (!hands.present ? 'Show your hand' : hands.pinch ? (s.held ? 'GRABBING' : 'PINCH') : 'OPEN') + '\nPinch: grab · Open: let go'
-      : hands.status === 'loading' ? 'Loading hand tracking…'
-      : hands.status === 'unavailable' ? 'No hand tracking.\nLook or touch instead.' : vr.state.gazeOn ? 'Gaze controls active' : 'Touch controls active');
+    const free = !s.pouring && !hands.present;
+    for (const key of Object.keys(reagents)) {
+      reagents[key].userData.hit.userData.disabled = !free;
+    }
+    beaker.userData.hit.userData.disabled = !(free && s.held && !s.byHand && s.phase === 'active');
+
+    handsBtn.userData.setLabel({
+      off: 'Dual Hands: Off',
+      loading: 'Hands: Starting…',
+      on: 'Dual Hands: On ✓',
+      unavailable: 'Hands: Camera N/A'
+    }[hands.status]);
+
+    const leftTag = hands.left.present ? (hands.left.pinch ? 'L:PINCH' : 'L:OPEN') : 'L:--';
+    const rightTag = hands.right.present ? (hands.right.pinch ? 'R:PINCH' : 'R:OPEN') : 'R:--';
+    status.userData.set(
+      'Lab Controls',
+      hands.status === 'on'
+        ? `${leftTag}  |  ${rightTag}\nPinch bottle & tilt over beaker`
+        : 'Click bottle → Click beaker\nor Drag bottle over beaker'
+    );
   }
 
   function mainAction() {
-    if (s.phase === 'ready') { s.phase = 'predict'; vr.gaze.grace = 0.8; render(); }
-    else if (s.phase === 'takeaway') reset();
-    else { putDown(); s.phase = 'takeaway'; render(); }
+    if (s.phase === 'ready') {
+      s.phase = 'active';
+      render();
+    } else if (s.phase === 'done') {
+      reset();
+    }
   }
-  function secondAction() { reset(); onEnd('Experiment complete. Nice work!'); }
+
   function toggleHands() {
-    if (hands.status === 'on' || hands.status === 'loading') hands.stop(); else hands.start();
+    if (hands.status === 'on' || hands.status === 'loading') hands.stop();
+    else hands.start();
     render();
   }
 
-  // ---- gaze / tap actions ---------------------------------------------------
+  // ---- Click / Gaze Actions ------------------------------------------------
   function pick(b) {
-    const want = s.phase === 'pickAcid' ? acid : s.phase === 'pickBase' ? base : null;
-    if (!want || s.pouring || place_.on) return;
-    if (b !== want) { info.userData.set('Not that one yet', want === acid ? 'The acid goes in first (red bottle).' : 'Now you need the base (blue bottle).'); return; }
-    s.held = b; s.byHand = false; s.phase = b === acid ? 'pourAcid' : 'pourBase';
-    b.position.y = b.userData.restY + 0.2; b.userData.falling = false;
+    if (s.pouring) return;
+    if (s.phase === 'ready') s.phase = 'active';
+    const step = currentExp().steps[s.stepIdx];
+    if (!step) return;
+
+    if (b.userData.name !== step.reagent) {
+      triggerMistake(b.userData.name, step.reagent);
+      return;
+    }
+
+    errorBanner.visible = false;
+    s.held = b;
+    s.byHand = false;
+    b.position.y = b.userData.restY + 0.24;
+    b.userData.falling = false;
     render();
   }
-
-  const bottleFor = () => s.phase === 'pourAcid' ? acid : ['pourBase', 'neutral'].includes(s.phase) ? base : null;
 
   function pour() {
-    if (s.pouring || !s.held || s.held !== bottleFor()) return;
-    const ml = s.phase === 'pourAcid' ? ACID_ML : s.phase === 'neutral' ? OVERSHOOT_ML : DOSES_ML[s.dose];
+    if (s.pouring || !s.held || s.phase !== 'active') return;
+    const step = currentExp().steps[s.stepIdx];
+    if (!step) return;
+
+    if (s.held.userData.name !== step.reagent) {
+      triggerMistake(s.held.userData.name, step.reagent);
+      return;
+    }
+
     const dx = s.held.position.x - beaker.position.x;
-    const side = Math.abs(dx) > 0.05 ? Math.sign(dx) : s.held === acid ? -1 : 1;
-    s.pouring = { t: 0, ml, side, isAcid: s.held === acid, acid0: s.acidMl, base0: s.baseMl, from: s.held.position.clone() };
-    s.armed = false; render();
+    const side = Math.abs(dx) > 0.04 ? Math.sign(dx) : -1;
+    const cfg = REAGENTS[step.reagent];
+    stream.material.color.set(cfg.liquid);
+
+    s.pouring = {
+      t: 0,
+      ml: step.ml,
+      side,
+      step,
+      vol0: s.volumeMl,
+      color0: s.currentColor.clone(),
+      color1: new THREE.Color(step.liquidColor),
+      ph0: s.pHVal,
+      temp0: s.tempVal,
+      from: s.held.position.clone()
+    };
+    s.armed = false;
+    render();
   }
 
   function finishPour() {
-    const p = s.pouring, bottleUsed = s.held;
-    s.pouring = null; stream.visible = false; bottleUsed.rotation.z = 0; bottleUsed.position.copy(p.from);
-    s.history.push([s.baseMl, pH(s.acidMl, s.baseMl)]);
-    let finished = false;
-    if (s.phase === 'pourAcid') { s.phase = 'pickBase'; finished = true; }
-    else if (s.phase === 'neutral') { s.phase = 'over'; finished = true; }
-    else if (++s.dose >= DOSES_ML.length) s.phase = 'neutral';
-    // A hand keeps holding until it opens. Gaze/tap puts the bottle back when its step is over.
-    if ((finished && !s.byHand) || s.input === 'released') { s.input = null; putDown(); }
+    const p = s.pouring;
+    const bottleUsed = s.held;
+    s.pouring = null;
+    stream.visible = false;
+    bottleUsed.rotation.z = 0;
+    bottleUsed.position.copy(p.from);
+
+    s.bubbleIntensity = p.step.bubbles;
+    s.precipIntensity = p.step.precipitate;
+    s.vaporIntensity = p.step.vapor;
+    s.pHVal = p.step.pH;
+    s.tempVal = p.step.temp;
+
+    const statusLabel = s.pHVal < 6.4 ? 'ACIDIC SOLUTION' : s.pHVal > 7.6 ? 'ALKALINE / PRECIP' : 'NEUTRALIZED (pH 7)';
+    const lcdColor = s.pHVal < 6.4 ? '#f87171' : s.pHVal > 7.6 ? '#38bdf8' : '#4ade80';
+    phMeter.updateDisplay(s.pHVal, s.tempVal, statusLabel, lcdColor);
+
+    s.stepIdx++;
+    if (s.stepIdx >= currentExp().steps.length) {
+      s.phase = 'done';
+    }
+
+    if (!s.byHand || s.input === 'released') {
+      s.input = null;
+      putDown();
+    }
     s.armed = false;
-    drawMeter(); render();
+    render();
   }
 
-  /** Stop holding. A hand lets go where it is; gaze/tap returns the bottle to its spot. */
   function putDown() {
-    const it = s.held; if (!it) return;
-    s.held = null; it.rotation.set(0, 0, 0);
-    if (!s.byHand) { it.position.copy(it.userData.home); return; }
-    s.byHand = false;
-    for (const other of items) {          // never leave one object inside another
-      if (other === it) continue;
-      let dx = it.position.x - other.position.x, dz = it.position.z - other.position.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 0.27) {
-        if (d < 0.001) { dx = it === acid ? -1 : 1; dz = 0; }
-        const k = 0.27 / (Math.hypot(dx, dz) || 1);
-        it.position.x = other.position.x + dx * k; it.position.z = other.position.z + dz * k;
-      }
+    const it = s.held;
+    if (!it) return;
+    s.held = null;
+    s.heldBySide = null;
+    it.rotation.set(0, 0, 0);
+    if (!s.byHand) {
+      it.position.copy(it.userData.home);
+      return;
     }
+    s.byHand = false;
     it.userData.falling = true;
   }
 
-  // ---- hand input -----------------------------------------------------------
-  const ray = new THREE.Raycaster(), tmp = new THREE.Vector3(), dir = new THREE.Vector3(), m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion(), size = new THREE.Vector3();
+  // ---- Dual-Hand & Pointer Interaction -------------------------------------
+  const ray = new THREE.Raycaster(), tmp = new THREE.Vector3(), dir = new THREE.Vector3();
 
-  /** World-space direction through a camera-image point. */
   function handDir(x, y) {
-    const gain = mode === 'ar' ? 1 : 1.25;   // AR must match the picture exactly; VR gets extra reach
+    const gain = 1.32;
     return dir.set((x - 0.5) * 2 * hands.tanX() * gain, -(y - 0.5) * 2 * hands.tanY() * gain, -1)
-      .normalize().applyQuaternion(vr.head.quaternion);
+      .normalize()
+      .applyQuaternion(vr.head.quaternion);
   }
 
-  /** Where a held object (or the cursor) sits along the hand direction. */
   function carryPoint(d, out) {
-    let t;
-    if (mode === 'ar') {
-      const planeY = deskY + CARRY * AR_SCALE;
-      t = d.y < -0.05 ? (planeY - EYE.y) / d.y : 1;
-      t = THREE.MathUtils.clamp(t, 0.2, 1.1);
-    } else t = d.z < -0.15 ? Math.min(3, (VR_TABLE.z + 0.12 - EYE.z) / d.z) : 1.6;
-    return out.copy(d).multiplyScalar(t).add(EYE);
+    const t = d.z < -0.15 ? Math.min(2.6, (VR_TABLE.z + 0.08 - vr.head.position.z) / d.z) : 1.45;
+    return out.copy(d).multiplyScalar(t).add(vr.head.position);
   }
 
   function itemAt(d) {
     let best = null, bestA = Infinity;
     table.updateMatrixWorld();
     for (const it of items) {
-      table.localToWorld(tmp.copy(it.position).setY(it.position.y + it.userData.mid)).sub(EYE);
-      const a = d.angleTo(tmp), reach = Math.atan(0.2 * table.scale.x / tmp.length()) + 0.03;
+      table.localToWorld(tmp.copy(it.position).setY(it.position.y + it.userData.mid)).sub(vr.head.position);
+      const a = d.angleTo(tmp);
+      const reach = Math.atan(0.16 / tmp.length()) + 0.035;
       if (a < reach && a < bestA) { best = it; bestA = a; }
     }
     return best;
   }
 
-  /** The point on the movement plane under the hand or finger, in table space. */
   function onPlane(d, out) {
-    carryPoint(d, out); table.updateMatrixWorld();
+    carryPoint(d, out);
+    table.updateMatrixWorld();
     return table.worldToLocal(out);
   }
 
-  function grab(it, d, input) {
+  function grab(it, d, input, side = 'Right') {
     if (s.held && s.held !== it) putDown();
-    // Remember where it was taken, so it never jumps: it only moves as far as you move.
+    if (s.phase === 'ready') s.phase = 'active';
     s.offset.copy(it.position).sub(onPlane(d, tmp));
-    if (mode === 'ar') s.offset.y = 0;
-    s.held = it; s.byHand = true; s.input = input; s.hover = 0; s.snapped = false; it.userData.falling = false;
+    s.held = it;
+    s.heldBySide = side;
+    s.byHand = true;
+    s.input = input;
+    s.hover = 0;
+    s.snapped = false;
+    it.userData.falling = false;
     s.armed = Math.hypot(it.position.x - beaker.position.x, it.position.z - beaker.position.z) > SNAP;
-    if (it === acid && s.phase === 'pickAcid') s.phase = 'pourAcid';
-    if (it === base && s.phase === 'pickBase') s.phase = 'pourBase';
     render();
   }
+
   function letGo() {
-    if (s.phase === 'pourAcid') s.phase = 'pickAcid';
-    if (s.phase === 'pourBase') s.phase = 'pickBase';
-    charge.visible = false; s.snapped = false;
-    putDown(); render();
+    charge.visible = false;
+    s.snapped = false;
+    putDown();
+    render();
   }
 
-  /** Move the held object after the hand or finger, and pour when it reaches the beaker. */
   function follow(d, dt) {
-    const it = s.held, u = it.userData, bp = beaker.position;
+    const it = s.held;
+    const u = it.userData;
+    const bp = beaker.position;
     onPlane(d, tmp).add(s.offset);
-    const x = THREE.MathUtils.clamp(tmp.x, -0.85, 0.85);
-    const z = mode === 'ar' ? THREE.MathUtils.clamp(tmp.z, -0.55, 0.2) : 0;    // front edge is for buttons
-    const y = mode === 'ar' ? u.restY + LIFT : THREE.MathUtils.clamp(tmp.y, u.restY, 0.85);
+    const x = THREE.MathUtils.clamp(tmp.x, -1.12, 1.12);
+    const z = THREE.MathUtils.clamp(tmp.z, -0.42, 0.42);
+    const y = THREE.MathUtils.clamp(tmp.y, u.restY, 0.85);
     const k = Math.min(1, dt * 18);
-    const pourable = it === acid || it === base;
+
+    const pourable = it !== beaker;
     const gap = Math.hypot(x - bp.x, z - bp.z);
-    const near = pourable && gap < (s.snapped ? UNSNAP : SNAP) && (mode === 'ar' || y > bp.y + 0.2);
-    if (pourable && !near && gap > SNAP) { s.armed = true; s.hover = 0; }   // moving away re-arms the next dose
-    s.snapped = near && s.armed && it === bottleFor();
-    if (near && s.armed && !s.snapped && ['pickAcid', 'pourAcid'].includes(s.phase)) {
-      s.armed = false; info.userData.set('Not that one yet', 'The acid goes in first (red bottle).');
+    const near = pourable && gap < (s.snapped ? UNSNAP : SNAP) && y > bp.y + 0.14;
+
+    if (pourable && !near && gap > SNAP) {
+      s.armed = true;
+      s.hover = 0;
     }
+
+    const step = currentExp().steps[s.stepIdx];
+    const isRightReagent = step && it.userData.name === step.reagent;
+    s.snapped = near && s.armed && isRightReagent;
+
+    if (near && s.armed && !isRightReagent && step) {
+      s.armed = false;
+      triggerMistake(it.userData.name, step.reagent);
+    }
+
     charge.visible = s.snapped;
-    if (!s.snapped) { it.position.x += (x - it.position.x) * k; it.position.y += (y - it.position.y) * k; it.position.z += (z - it.position.z) * k; return; }
-    const side = it === acid ? -1 : 1;
-    it.position.lerp(tmp.set(bp.x + side * 0.2, bp.y + BEAKER_H + 0.2, bp.z), k);
+    if (!s.snapped) {
+      it.position.x += (x - it.position.x) * k;
+      it.position.y += (y - it.position.y) * k;
+      it.position.z += (z - it.position.z) * k;
+      // Subtle tilt preview as bottle approaches beaker
+      const tiltHint = pourable ? THREE.MathUtils.clamp(1 - gap / 0.55, 0, 1) * 0.45 : 0;
+      const side = x < bp.x ? -1 : 1;
+      it.rotation.z += (side * tiltHint - it.rotation.z) * k;
+      return;
+    }
+
+    const side = x < bp.x ? -1 : 1;
+    it.position.lerp(tmp.set(bp.x + side * 0.16, bp.y + BEAKER_H + 0.16, bp.z), k);
+    it.rotation.z += (side * 0.85 - it.rotation.z) * k;
     s.hover += dt;
-    charge.position.set(bp.x, bp.y + BEAKER_H + 0.02, bp.z); charge.scale.setScalar(1.6 - Math.min(1, s.hover / 0.7) * 0.75);
-    if (s.hover >= 0.7) { s.hover = 0; charge.visible = false; pour(); }
+    charge.position.set(bp.x, bp.y + BEAKER_H + 0.02, bp.z);
+    charge.scale.setScalar(1.5 - Math.min(1, s.hover / 0.55) * 0.7);
+    if (s.hover >= 0.55) {
+      s.hover = 0;
+      charge.visible = false;
+      pour();
+    }
+  }
+
+  function buttonAt(d) {
+    ray.set(vr.head.position, d);
+    vr.scene.updateMatrixWorld();
+    return ray.intersectObjects(vr.selectables().filter(o => o.geometry.type === 'PlaneGeometry'), false)[0]?.object ?? null;
+  }
+
+  const worldHandPts = Array.from({ length: 21 }, () => new THREE.Vector3());
+
+  function updateSingleDoctorHand(slot, rig, wasPinchKey, dt) {
+    rig.group.visible = slot.present;
+    if (!slot.present) {
+      if (s.byHand && s.held && s.input === 'hand' && s.heldBySide === slot.side && !s.pouring) {
+        letGo();
+      }
+      s[wasPinchKey] = false;
+      return null;
+    }
+
+    slot.points.forEach((p, idx) => {
+      carryPoint(handDir(p.x, p.y), worldHandPts[idx]);
+      // Add subtle finger depth variation
+      worldHandPts[idx].z -= (p.z || 0) * 0.25;
+    });
+    rig.updateFromPoints(worldHandPts, slot.pinch);
+
+    const d = handDir(slot.x, slot.y);
+    const started = slot.pinch && !s[wasPinchKey];
+    s[wasPinchKey] = slot.pinch;
+
+    if (s.pouring) return null;
+
+    if (started) {
+      const it = itemAt(d);
+      if (it) grab(it, d.clone(), 'hand', slot.side);
+      else {
+        const b = buttonAt(d);
+        if (b) { s.press = b; s.pressed = 0; }
+      }
+    }
+
+    if (s.press && slot.pinch) {
+      if (buttonAt(d) === s.press) {
+        s.press.scale.setScalar(1 + 0.14 * Math.min(1, (s.pressed += dt) / HOLD_PRESS));
+        if (s.pressed >= HOLD_PRESS) {
+          const b = s.press;
+          s.press = null;
+          b.scale.setScalar(1);
+          b.userData.onSelect();
+        }
+      } else {
+        s.press.scale.setScalar(1);
+        s.press = null;
+      }
+    }
+
+    if (s.held && s.byHand && s.input === 'hand' && s.heldBySide === slot.side) {
+      if (!slot.pinch) letGo();
+      else follow(d, dt);
+    }
+
+    return s.held || !slot.present ? null : itemAt(d);
   }
 
   let lastStatus = '';
   function handInput(dt) {
-    const key = `${hands.status}${hands.present}${hands.pinch}`;
+    const key = `${hands.status}${hands.left.present}${hands.left.pinch}${hands.right.present}${hands.right.pinch}`;
     if (key !== lastStatus) { lastStatus = key; render(); }
-    joints.visible = cursor.visible = bones.visible = hands.present;
-    if (!hands.present) {
-      if (s.byHand && s.held && s.input === 'hand' && !s.pouring) letGo();
-      s.wasPinch = false; s.press = null; return null;
-    }
-    const jr = mode === 'ar' ? 0.007 : 0.016;
-    hands.points.forEach((p, i) => {
-      carryPoint(handDir(p.x, p.y), tmp);
-      joints.setMatrixAt(i, m4.compose(tmp, q.identity(), size.setScalar(jr)));
-      spots[i].copy(tmp);
-    });
-    joints.instanceMatrix.needsUpdate = true;
-    BONES.forEach((joint, k) => bones.geometry.attributes.position.setXYZ(k, spots[joint].x, spots[joint].y, spots[joint].z));
-    bones.geometry.attributes.position.needsUpdate = true;
-    const d = handDir(hands.x, hands.y);
-    carryPoint(d, cursor.position); cursor.lookAt(EYE);
-    cursor.scale.setScalar(mode === 'ar' ? 0.016 : 0.035);
-    cursor.material.color.set(hands.pinch ? '#ffd23f' : '#ffffff');
 
-    const started = hands.pinch && !s.wasPinch; s.wasPinch = hands.pinch;
-    if (place_.on) { if (started) confirmPlace(); return null; }
-    if (!hands.pinch) s.press = null;
-    if (s.pouring || s.input === 'touch' && s.held && s.byHand) return null;
-    if (started) {
-      const it = itemAt(d);
-      if (it) grab(it, d.clone(), 'hand');
-      else { s.press = buttonAt(d); s.pressed = 0; }
-    }
-    // A button is pressed only when the pinch rests on it.
-    if (s.press) {
-      if (buttonAt(d) !== s.press) s.press = null;
-      else {
-        s.press.scale.setScalar(1 + 0.15 * Math.min(1, (s.pressed += dt) / HOLD_PRESS));
-        if (s.pressed >= HOLD_PRESS) { const b = s.press; s.press = null; b.scale.setScalar(1); b.userData.onSelect(); }
-      }
-    }
-    if (s.held && s.byHand && s.input === 'hand' && !s.pouring) {
-      if (!hands.pinch) letGo(); else follow(handDir(hands.x, hands.y), dt);
-    }
-    return s.held || !hands.present ? null : itemAt(handDir(hands.x, hands.y));
-  }
-  function buttonAt(d) {
-    ray.set(EYE, d); vr.scene.updateMatrixWorld();
-    return ray.intersectObjects(vr.selectables().filter(o => o.geometry.type === 'PlaneGeometry'), false)[0]?.object ?? null;
+    const hLeft = updateSingleDoctorHand(hands.left, leftDoctorHand, 'wasPinchLeft', dt);
+    const hRight = updateSingleDoctorHand(hands.right, rightDoctorHand, 'wasPinchRight', dt);
+    return hRight || hLeft;
   }
 
-  // ---- touch: drag objects with a finger (handheld) --------------------------
+  // ---- Desktop / Touch Drag Controls ---------------------------------------
+  let touching = null;
   function touchDir(p) {
     ray.setFromCamera(p, vr.head);
     return ray.ray.direction.clone();
   }
+
   const touch = {
     down(p) {
-      if (!group.visible || place_.on || s.pouring || (s.held && s.byHand)) return false;
+      if (!group.visible || s.pouring || (s.held && s.byHand)) return false;
       vr.head.updateMatrixWorld();
       if (buttonAt(touchDir(p))) return false;
       const it = itemAt(touchDir(p));
@@ -471,75 +666,166 @@ export function createExperiment(vr, onEnd) {
     move(p) {
       if (!touching) return;
       touching.now.copy(p);
-      if (!touching.dragging && p.distanceTo(touching.start) > 0.04 && !s.pouring) {
-        touching.dragging = true; grab(touching.it, touchDir(touching.start), 'touch');
+      if (!touching.dragging && p.distanceTo(touching.start) > 0.03 && !s.pouring) {
+        touching.dragging = true;
+        grab(touching.it, touchDir(touching.start), 'touch', 'Mouse');
       }
     },
     up(cancelled) {
-      const t = touching; touching = null;
+      const t = touching;
+      touching = null;
       if (!t) return;
-      if (t.dragging) { if (!s.pouring && s.held === t.it) letGo(); else if (s.pouring) s.input = 'released'; }
-      else if (!cancelled && !t.it.userData.hit.userData.disabled) t.it.userData.hit.userData.onSelect();
+      if (t.dragging) {
+        if (!s.pouring && s.held === t.it) letGo();
+        else if (s.pouring) s.input = 'released';
+      } else if (!cancelled && !t.it.userData.hit.userData.disabled) {
+        t.it.userData.hit.userData.onSelect();
+      }
     }
   };
 
-  // ---- placing the setup on a real desk -------------------------------------
-  const spot = new THREE.Vector3();
-  function updatePlacing(dt) {
-    const d = dir.set(0, 0, -1).applyQuaternion(vr.head.quaternion);
-    const was = place_.valid;
-    place_.valid = d.y < -0.25;
-    if (place_.valid) {
-      spot.copy(d).multiplyScalar((deskY - EYE.y) / d.y).add(EYE);
-      const flat = Math.hypot(spot.x, spot.z), clamped = THREE.MathUtils.clamp(flat, 0.35, 1);
-      if (flat > 0.001) { spot.x *= clamped / flat; spot.z *= clamped / flat; }
-      else spot.set(0, deskY, -0.35);
-      table.position.set(spot.x, deskY, spot.z);
-      table.rotation.set(0, Math.atan2(-spot.x, -spot.z), 0);   // front of the setup faces you
+  // ---- Frame Animation: Pouring Tilt, Particle Illusions & LCD Updates ------
+  const pMat = new THREE.Matrix4();
+  const pPos = new THREE.Vector3();
+  const pQuat = new THREE.Quaternion();
+  const pScale = new THREE.Vector3();
+
+  function updateParticles(t, dt) {
+    const liqTop = Math.max(0.03, liquid.scale.y);
+
+    // 1. Effervescent CO2 Gas Bubbles rising inside liquid
+    for (let i = 0; i < BUBBLE_N; i++) {
+      const b = bubbleData[i];
+      if (s.bubbleIntensity <= 0.01 || s.volumeMl < 5) {
+        pScale.setScalar(0);
+      } else {
+        b.y += b.speed * (0.4 + s.bubbleIntensity * 1.4) * dt;
+        if (b.y > liqTop) b.y = 0.01;
+        const wob = Math.sin(t * 6 + b.phase) * 0.006;
+        pPos.set(b.x + wob, b.y + 0.01, b.z + wob);
+        const sc = (0.5 + 0.7 * Math.sin(t * 8 + b.phase)) * s.bubbleIntensity;
+        pScale.setScalar(sc);
+      }
+      pMat.compose(pPos, pQuat, pScale);
+      bubbleMesh.setMatrixAt(i, pMat);
     }
-    table.visible = place_.valid;
-    if (was !== place_.valid) render();
-    // Count down only while the view is steady, so it never places by surprise.
-    if (!place_.valid || spot.distanceTo(place_.last) > 0.03) { place_.still = 0; place_.last.copy(spot); }
-    else place_.still += dt;
-    const left = place_.still > 1 ? Math.max(1, Math.ceil(4 - place_.still)) : 0;
-    if (left !== place_.left) { place_.left = left; render(); }
-    if (vr.state.gazeOn && place_.still > 4 && !vr.gaze.grace) confirmPlace();
+    bubbleMesh.instanceMatrix.needsUpdate = true;
+
+    // 2. Solid Precipitate Crystals swirling and settling on beaker floor
+    for (let i = 0; i < PRECIP_N; i++) {
+      const pr = precipData[i];
+      if (s.precipIntensity <= 0.01 || s.volumeMl < 5) {
+        pScale.setScalar(0);
+      } else {
+        pr.swirl += dt * (0.6 + s.bubbleIntensity * 2.5);
+        const swirlLift = s.bubbleIntensity * 0.035 * Math.abs(Math.sin(pr.swirl));
+        pPos.set(
+          pr.x * Math.cos(pr.swirl * 0.2) - pr.z * Math.sin(pr.swirl * 0.2),
+          pr.y + swirlLift,
+          pr.x * Math.sin(pr.swirl * 0.2) + pr.z * Math.cos(pr.swirl * 0.2)
+        );
+        pScale.setScalar(s.precipIntensity * 1.15);
+      }
+      pMat.compose(pPos, pQuat, pScale);
+      precipMesh.setMatrixAt(i, pMat);
+    }
+    precipMesh.instanceMatrix.needsUpdate = true;
+
+    // 3. Exothermic Vapor / Smoke Plumes rising above rim
+    for (let i = 0; i < VAPOR_N; i++) {
+      const v = vaporData[i];
+      if (s.vaporIntensity <= 0.01) {
+        pScale.setScalar(0);
+      } else {
+        v.y += v.speed * dt;
+        if (v.y > 0.34) v.y = 0.02;
+        const spread = 1 + v.y * 2.4;
+        pPos.set(v.x * spread, BEAKER_H - 0.03 + v.y, v.z * spread);
+        const fade = (1 - v.y / 0.34) * s.vaporIntensity * 1.3;
+        pScale.setScalar(Math.max(0, fade));
+      }
+      pMat.compose(pPos, pQuat, pScale);
+      vaporMesh.setMatrixAt(i, pMat);
+    }
+    vaporMesh.instanceMatrix.needsUpdate = true;
   }
 
   function update(t, dt) {
-    if (mode === 'ar') { layoutHud(); if (place_.on) updatePlacing(dt); }
     const hovered = handInput(dt);
-    if (touching?.dragging && s.held === touching.it && s.input === 'touch' && !s.pouring) follow(touchDir(touching.now), dt);
-    halo.visible = !!hovered && !place_.on && !s.pouring;
-    if (halo.visible) halo.position.set(hovered.position.x, 0.006, hovered.position.z);
+    if (touching?.dragging && s.held === touching.it && s.input === 'touch' && !s.pouring) {
+      follow(touchDir(touching.now), dt);
+    }
+
+    if (s.errorTimer > 0) {
+      s.errorTimer -= dt;
+      if (s.errorTimer <= 0) errorBanner.visible = false;
+    }
+
+    halo.visible = !!hovered && !s.pouring;
+    if (halo.visible) halo.position.set(hovered.position.x, 0.005, hovered.position.z);
+
     for (const it of items) {
       if (it.userData.falling) {
-        it.position.y = Math.max(it.userData.restY, it.position.y - dt * 1.4);
+        it.position.y = Math.max(it.userData.restY, it.position.y - dt * 1.35);
         if (it.position.y === it.userData.restY) it.userData.falling = false;
       }
       it.userData.shadow.position.set(it.position.x, 0.002, it.position.z);
     }
-    const p = s.pouring; if (!p) return;
+
+    updateParticles(t, dt);
+
+    const p = s.pouring;
+    if (!p) return;
+
     p.t = Math.min(1, p.t + dt / POUR_S);
-    const b = s.held, go = Math.min(1, p.t / 0.25), bp = beaker.position;
-    b.position.lerpVectors(p.from, tmp.set(bp.x + p.side * 0.17, bp.y + BEAKER_H + 0.2, bp.z), go);
-    b.rotation.z = p.side * 1.9 * go;
-    const f = THREE.MathUtils.clamp((p.t - 0.25) / 0.7, 0, 1);
-    if (p.isAcid) s.acidMl = p.acid0 + p.ml * f; else s.baseMl = p.base0 + p.ml * f;
-    stream.visible = p.t > 0.25 && p.t < 0.95;
-    const top = b.position.y - 0.06, bottom = bp.y + liquid.position.y + liquid.scale.y / 2;
-    stream.scale.y = Math.max(0.01, top - bottom); stream.position.set(bp.x + p.side * 0.01, (top + bottom) / 2, bp.z);
+    const b = s.held;
+    const go = Math.min(1, p.t / 0.24);
+    const bp = beaker.position;
+
+    // Smoothly move bottle to beaker lip and tilt realistically (~108 degrees)
+    b.position.lerpVectors(p.from, tmp.set(bp.x + p.side * 0.145, bp.y + BEAKER_H + 0.14, bp.z), go);
+    b.rotation.z = p.side * 1.88 * go;
+
+    const f = THREE.MathUtils.clamp((p.t - 0.22) / 0.72, 0, 1);
+    s.volumeMl = p.vol0 + p.ml * f;
+    s.currentColor.lerpColors(p.color0, p.color1, f);
+    s.pHVal = THREE.MathUtils.lerp(p.ph0, p.step.pH, f);
+    s.tempVal = THREE.MathUtils.lerp(p.temp0, p.step.temp, f);
+    s.bubbleIntensity = Math.max(s.bubbleIntensity, p.step.bubbles * f);
+    s.precipIntensity = Math.max(s.precipIntensity, p.step.precipitate * f);
+    s.vaporIntensity = Math.max(s.vaporIntensity, p.step.vapor * f);
+
+    stream.visible = p.t > 0.22 && p.t < 0.94;
+    const topY = b.position.y - 0.03;
+    const bottomY = bp.y + liquid.position.y + liquid.scale.y / 2;
+    stream.scale.y = Math.max(0.01, topY - bottomY);
+    stream.position.set(bp.x + p.side * 0.015, (topY + bottomY) / 2, bp.z);
+
     setLiquid();
-    if ((p.drawn = (p.drawn || 0) + dt) > 0.1) { p.drawn = 0; drawMeter(); }   // ~10 redraws a second is plenty
+    if ((p.drawn = (p.drawn || 0) + dt) > 0.1) {
+      p.drawn = 0;
+      phMeter.updateDisplay(s.pHVal, s.tempVal, 'REACTING…', '#fbbf24');
+    }
+
     if (p.t >= 1) finishPour();
   }
 
-  /** Remove view-locked panels when leaving the module. */
-  function leave() { if (mode === 'ar') for (const o of [info, status, meter]) group.add(o); }
+  function leave() {}
 
-  setMode('vr');
+  setMode();
   vr.touch = touch;
-  return { group, table, items, state: s, placing: place_,
-    enter() { if (mode === 'ar') for (const o of [info, status, meter]) vr.head.add(o); render(); }, update, reset, setMode, confirmPlace, leave };
+
+  return {
+    group,
+    table,
+    items,
+    state: s,
+    placing: { on: false },
+    enter() { render(); },
+    update,
+    reset,
+    setMode,
+    confirmPlace() {},
+    leave
+  };
 }
