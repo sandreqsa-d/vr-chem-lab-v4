@@ -1,31 +1,42 @@
 // Fast, low-latency dual-hand webcam tracker (MediaPipe HandLandmarker).
-const VER = '0.10.14';
+const VER = "0.10.14";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const LONG_TAN = Math.tan(33 * Math.PI / 180);
+const MODEL =
+  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const LONG_TAN = Math.tan((33 * Math.PI) / 180);
 
 function makeHandSlot(side) {
   return {
     side,
     present: false,
     pinch: false,
-    x: side === 'Left' ? 0.35 : 0.65,
+    x: side === "Left" ? 0.35 : 0.65,
     y: 0.55,
-    depth: 0.5, // normalized hand scale (0 = far, 1 = close) -> drives forward/backward Z
+    depth: 0.5,
     points: null,
-    _seen: 0
+    _seen: 0,
   };
 }
 
 export const hands = {
-  status: 'off',
-  left: makeHandSlot('Left'),
-  right: makeHandSlot('Right'),
-  get present() { return this.right.present || this.left.present; },
-  get pinch() { return this.right.present ? this.right.pinch : this.left.pinch; },
-  get x() { return this.right.present ? this.right.x : this.left.x; },
-  get y() { return this.right.present ? this.right.y : this.left.y; },
-  get points() { return this.right.present ? this.right.points : this.left.points; },
+  status: "off",
+  left: makeHandSlot("Left"),
+  right: makeHandSlot("Right"),
+  get present() {
+    return this.right.present || this.left.present;
+  },
+  get pinch() {
+    return this.right.present ? this.right.pinch : this.left.pinch;
+  },
+  get x() {
+    return this.right.present ? this.right.x : this.left.x;
+  },
+  get y() {
+    return this.right.present ? this.right.y : this.left.y;
+  },
+  get points() {
+    return this.right.present ? this.right.points : this.left.points;
+  },
 
   aspect: 4 / 3,
   video: null,
@@ -34,60 +45,78 @@ export const hands = {
   _worker: null,
   _model: null,
   _errors: 0,
-  engine: '',
-  error: '',
+  engine: "",
+  error: "",
   _loading: null,
   _busy: false,
   _last: 0,
 
-  tanX() { return this.aspect >= 1 ? LONG_TAN : LONG_TAN * this.aspect; },
-  tanY() { return this.tanX() / this.aspect; },
+  tanX() {
+    return this.aspect >= 1 ? LONG_TAN : LONG_TAN * this.aspect;
+  },
+  tanY() {
+    return this.tanX() / this.aspect;
+  },
 
   preload() {
-    return this._loading ??= this._startWorker()
-      .catch(e => { console.warn('Worker fallback:', e); return this._startMain(); })
-      .catch(e => { this._loading = null; this.error = String(e.message || e); throw e; });
+    return (this._loading ??= this._startWorker()
+      .catch((e) => {
+        console.warn("Worker fallback:", e);
+        return this._startMain();
+      })
+      .catch((e) => {
+        this._loading = null;
+        this.error = String(e.message || e);
+        throw e;
+      }));
   },
 
   _startWorker() {
     return new Promise((resolve, reject) => {
-      const worker = new Worker(new URL('./handworker.js', import.meta.url));
-      const timer = setTimeout(() => fail('timed out'), 45000);
-      const fail = why => { clearTimeout(timer); worker.terminate(); reject(new Error(why)); };
-      worker.onerror = e => fail(e.message || 'worker error');
+      const worker = new Worker(new URL("./handworker.js", import.meta.url));
+      const timer = setTimeout(() => fail("timed out"), 45000);
+      const fail = (why) => {
+        clearTimeout(timer);
+        worker.terminate();
+        reject(new Error(why));
+      };
+      worker.onerror = (e) => fail(e.message || "worker error");
       worker.onmessage = ({ data }) => {
-        if (data.type === 'ready') {
+        if (data.type === "ready") {
           clearTimeout(timer);
           this._worker = worker;
-          this.engine = 'fast-worker';
+          this.engine = "fast-worker";
           resolve();
-        } else if (data.type === 'failed') fail(data.message);
-        else if (data.type === 'result') {
+        } else if (data.type === "failed") fail(data.message);
+        else if (data.type === "result") {
           this._errors = 0;
           this._busy = false;
           this._result(data.landmarks, data.handedness);
-        } else if (data.type === 'error') {
+        } else if (data.type === "error") {
           this._busy = false;
           this._trouble(data.message);
         }
       };
-      worker.postMessage({ type: 'init', cdn: CDN, model: MODEL });
+      worker.postMessage({ type: "init", cdn: CDN, model: MODEL });
     });
   },
 
   async _startMain() {
-    const { FilesetResolver, HandLandmarker } = await import(`${CDN}/vision_bundle.mjs`);
+    const { FilesetResolver, HandLandmarker } = await import(
+      `${CDN}/vision_bundle.mjs`
+    );
     const files = await FilesetResolver.forVisionTasks(`${CDN}/wasm`);
-    const make = delegate => HandLandmarker.createFromOptions(files, {
-      baseOptions: { modelAssetPath: MODEL, delegate },
-      runningMode: 'VIDEO',
-      numHands: 2,
-      minHandDetectionConfidence: 0.35,
-      minHandPresenceConfidence: 0.35,
-      minTrackingConfidence: 0.35
-    });
-    this._model = await make('GPU').catch(() => make('CPU'));
-    this.engine = 'fast-main';
+    const make = (delegate) =>
+      HandLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: MODEL, delegate },
+        runningMode: "VIDEO",
+        numHands: 2,
+        minHandDetectionConfidence: 0.35,
+        minHandPresenceConfidence: 0.35,
+        minTrackingConfidence: 0.35,
+      });
+    this._model = await make("GPU").catch(() => make("CPU"));
+    this.engine = "fast-main";
   },
 
   _trouble(why) {
@@ -96,26 +125,38 @@ export const hands = {
     this._worker = null;
     this._busy = false;
     this._errors = 0;
-    this.status = 'loading';
+    this.status = "loading";
     this._loading = this._startMain();
     this._loading
-      .then(() => { if (this.status === 'loading') this.status = 'on'; })
-      .catch(e => { this._loading = null; this.error = String(e); this.status = 'unavailable'; });
+      .then(() => {
+        if (this.status === "loading") this.status = "on";
+      })
+      .catch((e) => {
+        this._loading = null;
+        this.error = String(e);
+        this.status = "unavailable";
+      });
   },
 
   _result(landmarksList = [], handednessList = []) {
-    if (this.status !== 'on') return;
+    if (this.status !== "on") return;
     const now = performance.now();
     let leftLm = null;
     let rightLm = null;
 
     landmarksList.forEach((rawLm, idx) => {
       if (!rawLm) return;
-      const lm = this.mirror ? rawLm.map(p => ({ x: 1 - p.x, y: p.y, z: p.z })) : rawLm;
-      const rawSide = handednessList[idx] || (lm[0].x < 0.5 ? 'Left' : 'Right');
-      const side = this.mirror ? (rawSide === 'Left' ? 'Right' : 'Left') : rawSide;
-      if (side === 'Left' && !leftLm) leftLm = lm;
-      else if (side === 'Right' && !rightLm) rightLm = lm;
+      const lm = this.mirror
+        ? rawLm.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z }))
+        : rawLm;
+      const rawSide = handednessList[idx] || (lm[0].x < 0.5 ? "Left" : "Right");
+      const side = this.mirror
+        ? rawSide === "Left"
+          ? "Right"
+          : "Left"
+        : rawSide;
+      if (side === "Left" && !leftLm) leftLm = lm;
+      else if (side === "Right" && !rightLm) rightLm = lm;
       else if (!leftLm) leftLm = lm;
       else if (!rightLm) rightLm = lm;
     });
@@ -129,9 +170,14 @@ export const hands = {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } }
+        video: {
+          facingMode: { ideal: "user" },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 60 },
+        },
       });
-      const v = document.createElement('video');
+      const v = document.createElement("video");
       v.playsInline = true;
       v.muted = true;
       v.srcObject = stream;
@@ -140,39 +186,39 @@ export const hands = {
       this.video = v;
       this.aspect = v.videoWidth / v.videoHeight || 4 / 3;
       const facing = stream.getVideoTracks()[0].getSettings?.().facingMode;
-      this.mirror = facing !== 'environment';
+      this.mirror = facing !== "environment";
       return true;
     } catch (e) {
-      console.warn('Camera unavailable:', e);
+      console.warn("Camera unavailable:", e);
       return false;
     }
   },
 
   async start() {
-    if (this.status === 'on' || this.status === 'loading') return;
-    this.status = 'loading';
+    if (this.status === "on" || this.status === "loading") return;
+    this.status = "loading";
     try {
-      if (!await this.startCamera()) throw new Error('no camera');
+      if (!(await this.startCamera())) throw new Error("no camera");
       await this.preload();
-      if (this.status === 'loading') this.status = 'on';
+      if (this.status === "loading") this.status = "on";
     } catch (e) {
-      this.status = 'unavailable';
+      this.status = "unavailable";
     }
   },
 
   stop() {
-    this._stream?.getTracks().forEach(t => t.stop());
+    this._stream?.getTracks().forEach((t) => t.stop());
     this._stream = this.video = null;
-    this.status = 'off';
-    this.left = makeHandSlot('Left');
-    this.right = makeHandSlot('Right');
+    this.status = "off";
+    this.left = makeHandSlot("Left");
+    this.right = makeHandSlot("Right");
     this._busy = false;
     this._errors = 0;
   },
 
   update(now) {
     const v = this.video;
-    if (!v || this.status !== 'on' || v.readyState < 2) return;
+    if (!v || this.status !== "on" || v.readyState < 2) return;
     if (v.videoWidth) this.aspect = v.videoWidth / v.videoHeight;
 
     if (!this._worker) {
@@ -182,7 +228,7 @@ export const hands = {
         const res = this._model.detectForVideo(v, now);
         this._result(
           res.landmarks || [],
-          (res.handednesses || []).map(h => h?.[0]?.categoryName || 'Right')
+          (res.handednesses || []).map((h) => h?.[0]?.categoryName || "Right"),
         );
       } catch {}
       return;
@@ -192,17 +238,22 @@ export const hands = {
     if (this._busy) {
       if (now - this._last > 2500) {
         this._errors = 2;
-        this._trouble('worker stalled');
+        this._trouble("worker stalled");
       }
       return;
     }
     this._busy = true;
     this._last = now;
-    // Small 256px frame makes MediaPipe inference ~3x faster with almost zero lag
-    const w = 256, h = Math.round(w / this.aspect);
+    const w = 256,
+      h = Math.round(w / this.aspect);
     createImageBitmap(v, { resizeWidth: w, resizeHeight: h })
-      .then(bitmap => this._worker?.postMessage({ type: 'frame', bitmap, t: now }, [bitmap]))
-      .catch(e => { this._busy = false; this._trouble(e); });
+      .then((bitmap) =>
+        this._worker?.postMessage({ type: "frame", bitmap, t: now }, [bitmap]),
+      )
+      .catch((e) => {
+        this._busy = false;
+        this._trouble(e);
+      });
   },
 
   _consumeSlot(slot, lm, aspect, now) {
@@ -214,34 +265,35 @@ export const hands = {
       }
       return;
     }
-    const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
+    const dist = (a, b) =>
+      Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
     const palmSize = dist(0, 9) || 0.1;
     const ratio = dist(4, 8) / palmSize;
-    // Instant pinch response (no multi-frame lag)
     slot.pinch = slot.pinch ? ratio < 0.58 : ratio < 0.42;
 
     const x = (lm[4].x + lm[8].x) / 2;
     const y = (lm[4].y + lm[8].y) / 2;
-    // Apparent palm size in frame maps smoothly to depth (closer hand -> push forward into bench)
-    const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.10) / 0.22));
+    const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.1) / 0.22));
 
-    // Snappy smoothing factor (0.55) so hand stays locked to your real hand without jitter
     const k = slot.present ? 0.55 : 1;
     slot.x += (x - slot.x) * k;
     slot.y += (y - slot.y) * k;
     slot.depth += (rawDepth - slot.depth) * k;
-    slot.points = slot.present && slot.points
-      ? lm.map((p, i) => ({
-          x: slot.points[i].x + (p.x - slot.points[i].x) * k,
-          y: slot.points[i].y + (p.y - slot.points[i].y) * k,
-          z: (slot.points[i].z || 0) + ((p.z || 0) - (slot.points[i].z || 0)) * k
-        }))
-      : lm;
+    slot.points =
+      slot.present && slot.points
+        ? lm.map((p, i) => ({
+            x: slot.points[i].x + (p.x - slot.points[i].x) * k,
+            y: slot.points[i].y + (p.y - slot.points[i].y) * k,
+            z:
+              (slot.points[i].z || 0) +
+              ((p.z || 0) - (slot.points[i].z || 0)) * k,
+          }))
+        : lm;
     slot.present = true;
     slot._seen = now;
   },
 
   consume(lm, aspect, now) {
     this._consumeSlot(this.right, lm, aspect, now);
-  }
+  },
 };

@@ -1,21 +1,19 @@
-// Full 3D Interactive Chemistry Lab Bench:
-// - Dual-hand tracking with articulated nitrile-gloved doctor/chemist hands + white lab coat sleeves
-// - Multi-reagent bench (8+ reagents & volumetric glassware)
-// - Realistic pouring tilt + dynamic liquid stream
-// - Multi-stage particle reactions (rising CO2 bubbles, solid precipitate crystals, swirling vortex, vapor smoke)
-// - Prominent benchtop digital pH & temperature monitor + step-by-step protocol board + mistake error detection
-import * as THREE from '../vendor/three.module.min.js';
-import { panel, button, place, mesh, EYE } from './ui.js';
-import { REAGENTS, EXPERIMENTS } from './chem.js';
-import { hands } from './hands.js';
+// Interactive Class 10 Chemistry Lab Bench:
+// - Full 3D free movement (X left/right, Y up/down, Z forward/backward) with mouse, touch, or hands
+// - Fast dual-hand tracking with clean 3D hand wireframe overlay
+// - Multi-reagent bench, pouring tilt, particle reactions, digital pH monitor & mistake detection
+import * as THREE from "../vendor/three.module.min.js";
+import { panel, button, place, mesh } from "./ui.js";
+import { REAGENTS, EXPERIMENTS } from "./chem.js";
+import { hands } from "./hands.js";
 import {
   bottleModel,
   beakerModel,
   graduatedCylinderModel,
   erlenmeyerModel,
   phMonitorModel,
-  doctorHandRig
-} from './models.js';
+  simpleHandRig,
+} from "./models.js";
 
 const BEAKER_H = 0.28;
 const CAPACITY = 200;
@@ -23,24 +21,41 @@ const POUR_S = 1.85;
 const VR_TABLE = new THREE.Vector3(0, 0.92, -1.5);
 const SNAP = 0.28;
 const UNSNAP = 0.38;
-const HOLD_PRESS = 0.35;
+const HOLD_PRESS = 0.32;
 
-const invisible = (w, h, d) => new THREE.Mesh(
-  new THREE.BoxGeometry(w, h, d),
-  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-);
+const invisible = (w, h, d) =>
+  new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }),
+  );
 
 function item(name, restY, mid, x, z, hit, onSelect) {
   const g = new THREE.Group();
   const shadow = new THREE.Mesh(
     new THREE.CircleGeometry(0.11, 20),
-    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false })
+    new THREE.MeshBasicMaterial({
+      color: "#000000",
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    }),
   );
   shadow.rotation.x = -Math.PI / 2;
   hit.position.y = mid;
   g.add(hit);
   Object.assign(hit.userData, { id: name, onSelect });
-  g.userData = { name, restY, mid, home: new THREE.Vector3(x, restY, z), hit, shadow };
+  g.userData = {
+    name,
+    restY,
+    mid,
+    home: new THREE.Vector3(x, restY, z),
+    hit,
+    shadow,
+  };
   g.position.copy(g.userData.home);
   return g;
 }
@@ -50,73 +65,99 @@ export function createExperiment(vr, onEnd) {
   const table = new THREE.Group();
   group.add(table);
 
-  // Realistic Central Lab Island Table (matching reference images)
+  // Central Lab Island Table
   const bench = new THREE.Group();
   const counterTop = new THREE.Mesh(
     new THREE.BoxGeometry(2.55, 0.07, 1.12),
-    new THREE.MeshStandardMaterial({ color: '#272c36', roughness: 0.32, metalness: 0.15 })
+    new THREE.MeshStandardMaterial({
+      color: "#272c36",
+      roughness: 0.32,
+      metalness: 0.15,
+    }),
   );
   counterTop.position.set(0, -0.035, 0);
   counterTop.receiveShadow = true;
 
   const goldTrim = new THREE.Mesh(
     new THREE.BoxGeometry(2.56, 0.012, 1.13),
-    new THREE.MeshStandardMaterial({ color: '#a1824a', roughness: 0.4, metalness: 0.5 })
+    new THREE.MeshStandardMaterial({
+      color: "#a1824a",
+      roughness: 0.4,
+      metalness: 0.5,
+    }),
   );
   goldTrim.position.set(0, -0.068, 0);
 
   const cabinetBase = new THREE.Mesh(
     new THREE.BoxGeometry(2.38, 0.85, 0.96),
-    new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.55 })
+    new THREE.MeshStandardMaterial({ color: "#f1f5f9", roughness: 0.55 }),
   );
   cabinetBase.position.set(0, -0.495, 0);
   cabinetBase.receiveShadow = true;
 
-  // Cabinet drawer seams & handles
-  const seamMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.5 });
-  const handleMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.7, roughness: 0.3 });
+  const seamMat = new THREE.MeshStandardMaterial({
+    color: "#94a3b8",
+    roughness: 0.5,
+  });
+  const handleMat = new THREE.MeshStandardMaterial({
+    color: "#475569",
+    metalness: 0.7,
+    roughness: 0.3,
+  });
   for (let i = -2; i <= 2; i++) {
     const sx = i * 0.44;
     if (i > -2) {
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.82, 0.97), seamMat);
+      const seam = new THREE.Mesh(
+        new THREE.BoxGeometry(0.008, 0.82, 0.97),
+        seamMat,
+      );
       seam.position.set(sx - 0.22, -0.495, 0);
       bench.add(seam);
     }
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.014, 0.02), handleMat);
+    const handle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.014, 0.02),
+      handleMat,
+    );
     handle.position.set(sx, -0.18, 0.49);
     bench.add(handle);
   }
   bench.add(counterTop, goldTrim, cabinetBase);
   table.add(bench);
 
-  // Central Reaction Beaker (200 mL Borosilicate)
-  const beaker = item('beaker', 0, 0.15, -0.08, 0.04, invisible(0.32, 0.36, 0.32), () => pour());
+  // Central Reaction Beaker
+  const beaker = item(
+    "beaker",
+    0,
+    0.15,
+    -0.08,
+    0.04,
+    invisible(0.32, 0.36, 0.32),
+    () => pour(),
+  );
   const { group: glassware, liquid } = beakerModel(BEAKER_H, 0.125, CAPACITY);
   beaker.add(glassware);
 
-  // Decorative reference glassware on bench (Graduated cylinder & Erlenmeyer flask)
   const cyl = graduatedCylinderModel();
   cyl.position.set(0.16, 0, -0.14);
   const erl = erlenmeyerModel();
   erl.position.set(0.36, 0, -0.08);
   table.add(cyl, erl);
 
-  // Prominent Digital pH & Temperature Monitor on the right side of the bench
   const phMeter = phMonitorModel();
   phMeter.group.position.set(0.76, 0, -0.14);
   phMeter.group.rotation.y = -0.22;
   table.add(phMeter.group);
 
-  // Crowded Multi-Reagent Bench Layout (8 reagents across left, back, and right)
+  // 8 Reagents across the bench
   const benchLayout = [
-    ['hcl',    -0.96, -0.18],
-    ['naoh',   -0.72, -0.18],
-    ['cuso4',  -0.48, -0.22],
-    ['na2co3', -0.28, -0.26],
-    ['h2so4',  -0.88,  0.16],
-    ['agno3',  -0.62,  0.18],
-    ['caco3',   0.64,  0.18],
-    ['ind',     0.92,  0.16]
+    ["hcl", -0.96, -0.18],
+    ["naoh", -0.72, -0.18],
+    ["cuso4", -0.48, -0.22],
+    ["na2co3", -0.28, -0.26],
+    ["h2so4", -0.88, 0.16],
+    ["agno3", -0.62, 0.18],
+    ["caco3", 0.64, 0.18],
+    ["ind", 0.92, 0.16],
   ];
 
   const reagents = {};
@@ -124,51 +165,74 @@ export function createExperiment(vr, onEnd) {
 
   for (const [key, x, z] of benchLayout) {
     const cfg = REAGENTS[key];
-    const restY = cfg.kind === 'dropper' ? 0.11 : cfg.kind === 'jar' ? 0.11 : 0.11;
-    const obj = item(key, restY, 0.04, x, z, invisible(0.24, 0.42, 0.24), () => pick(obj));
-    obj.add(bottleModel(cfg.color, cfg.formula, cfg.word, cfg.liquid, cfg.kind));
+    const obj = item(key, 0.11, 0.04, x, z, invisible(0.24, 0.42, 0.24), () =>
+      pick(obj),
+    );
+    obj.add(
+      bottleModel(cfg.color, cfg.formula, cfg.word, cfg.liquid, cfg.kind),
+    );
     reagents[key] = obj;
     items.push(obj);
   }
 
-  // Pouring liquid stream
-  const stream = mesh(new THREE.CylinderGeometry(0.011, 0.014, 1, 10), '#38bdf8');
+  const stream = mesh(
+    new THREE.CylinderGeometry(0.011, 0.014, 1, 10),
+    "#38bdf8",
+  );
   stream.visible = false;
 
-  // Target rings
   const flat = (inner, outer, color) => {
     const m = new THREE.Mesh(
       new THREE.RingGeometry(inner, outer, 36),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
     );
     m.rotation.x = -Math.PI / 2;
     m.visible = false;
     return m;
   };
-  const halo = flat(0.12, 0.155, '#fbbf24');
-  const charge = flat(0.15, 0.195, '#22c55e');
-  table.add(...items, ...items.map(i => i.userData.shadow), stream, halo, charge);
+  const halo = flat(0.12, 0.155, "#fbbf24");
+  const charge = flat(0.15, 0.195, "#22c55e");
+  table.add(
+    ...items,
+    ...items.map((i) => i.userData.shadow),
+    stream,
+    halo,
+    charge,
+  );
 
-  // ---- Multi-Stage Reaction Particle Systems (Bubbles, Precipitate, Vapor) --
+  // ---- Reaction Particles (Bubbles, Precipitate, Vapor) --------------------
   const BUBBLE_N = 90;
-  const bubbleGeo = new THREE.SphereGeometry(0.0065, 8, 8);
-  const bubbleMat = new THREE.MeshPhysicalMaterial({
-    color: '#ffffff', transparent: true, opacity: 0.72, roughness: 0.05
-  });
-  const bubbleMesh = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_N);
+  const bubbleMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.0065, 8, 8),
+    new THREE.MeshPhysicalMaterial({
+      color: "#ffffff",
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.05,
+    }),
+    BUBBLE_N,
+  );
   bubbleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const bubbleData = Array.from({ length: BUBBLE_N }, () => ({
     x: (Math.random() - 0.5) * 0.18,
     y: Math.random() * 0.16,
     z: (Math.random() - 0.5) * 0.18,
     speed: 0.08 + Math.random() * 0.14,
-    phase: Math.random() * Math.PI * 2
+    phase: Math.random() * Math.PI * 2,
   }));
 
   const PRECIP_N = 110;
-  const precipGeo = new THREE.DodecahedronGeometry(0.0085, 0);
-  const precipMat = new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.65 });
-  const precipMesh = new THREE.InstancedMesh(precipGeo, precipMat, PRECIP_N);
+  const precipMesh = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(0.0085, 0),
+    new THREE.MeshStandardMaterial({ color: "#0d9488", roughness: 0.65 }),
+    PRECIP_N,
+  );
   precipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const precipData = Array.from({ length: PRECIP_N }, (_, idx) => {
     const ang = (idx / PRECIP_N) * Math.PI * 10 + Math.random();
@@ -177,41 +241,77 @@ export function createExperiment(vr, onEnd) {
       x: Math.cos(ang) * rad,
       y: 0.01 + Math.random() * 0.025,
       z: Math.sin(ang) * rad,
-      swirl: Math.random() * Math.PI * 2
+      swirl: Math.random() * Math.PI * 2,
     };
   });
 
   const VAPOR_N = 36;
-  const vaporGeo = new THREE.SphereGeometry(0.026, 8, 8);
-  const vaporMat = new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.22, depthWrite: false });
-  const vaporMesh = new THREE.InstancedMesh(vaporGeo, vaporMat, VAPOR_N);
+  const vaporMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.026, 8, 8),
+    new THREE.MeshBasicMaterial({
+      color: "#f8fafc",
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    }),
+    VAPOR_N,
+  );
   vaporMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const vaporData = Array.from({ length: VAPOR_N }, () => ({
     x: (Math.random() - 0.5) * 0.12,
     y: Math.random() * 0.25,
     z: (Math.random() - 0.5) * 0.12,
-    speed: 0.09 + Math.random() * 0.09
+    speed: 0.09 + Math.random() * 0.09,
   }));
 
   beaker.add(bubbleMesh, precipMesh, vaporMesh);
 
-  // ---- Overhead Protocol Board, Error Alert & Controls ----------------------
-  const info = panel(2.15, 0.58, '#38bdf8');
-  const errorBanner = panel(1.9, 0.42, '#ef4444');
+  // ---- Protocol Board, Error Alert & Controls ------------------------------
+  const info = panel(2.15, 0.58, "#38bdf8");
+  const errorBanner = panel(1.9, 0.42, "#ef4444");
   errorBanner.visible = false;
 
-  const status = panel(0.68, 0.28, '#38bdf8');
-  const main = button('main', '', 0.64, 0.16, () => mainAction(), '#38bdf8', '#04101f');
-  const switchExpBtn = button('switchExp', 'Switch Reaction', 0.56, 0.15, () => switchExperiment(), '#ffffff');
-  const restart = button('restart', 'Reset Bench', 0.48, 0.14, () => reset(), '#ffffff');
-  const handsBtn = button('hands', '', 0.54, 0.15, () => toggleHands(), '#ffffff');
+  const status = panel(0.68, 0.28, "#38bdf8");
+  const main = button(
+    "main",
+    "",
+    0.64,
+    0.16,
+    () => mainAction(),
+    "#38bdf8",
+    "#04101f",
+  );
+  const switchExpBtn = button(
+    "switchExp",
+    "Switch Reaction",
+    0.56,
+    0.15,
+    () => switchExperiment(),
+    "#ffffff",
+  );
+  const restart = button(
+    "restart",
+    "Reset Bench",
+    0.48,
+    0.14,
+    () => reset(),
+    "#ffffff",
+  );
+  const handsBtn = button(
+    "hands",
+    "",
+    0.54,
+    0.15,
+    () => toggleHands(),
+    "#ffffff",
+  );
 
-  // ---- Dual Articulated Gloved Doctor/Chemist Hands with Lab Coat Sleeves ---
-  const leftDoctorHand = doctorHandRig();
-  const rightDoctorHand = doctorHandRig();
-  leftDoctorHand.group.visible = false;
-  rightDoctorHand.group.visible = false;
-  group.add(leftDoctorHand.group, rightDoctorHand.group);
+  // ---- Simple Clean Dual Hand Overlay Models -------------------------------
+  const leftHandRig = simpleHandRig();
+  const rightHandRig = simpleHandRig();
+  leftHandRig.group.visible = false;
+  rightHandRig.group.visible = false;
+  group.add(leftHandRig.group, rightHandRig.group);
 
   const s = {};
   let expIdx = 0;
@@ -238,11 +338,10 @@ export function createExperiment(vr, onEnd) {
 
   function reset() {
     Object.assign(s, {
-      phase: 'ready',
+      phase: "ready",
       stepIdx: 0,
       volumeMl: 0,
-      currentColor: new THREE.Color('#38bdf8'),
-      targetColor: new THREE.Color('#38bdf8'),
+      currentColor: new THREE.Color("#38bdf8"),
       pHVal: 7.0,
       tempVal: 22.0,
       bubbleIntensity: 0,
@@ -258,10 +357,11 @@ export function createExperiment(vr, onEnd) {
       hover: 0,
       input: null,
       offset: new THREE.Vector3(),
+      liftOffset: 0.22,
       snapped: false,
       press: null,
       pressed: 0,
-      errorTimer: 0
+      errorTimer: 0,
     });
 
     for (const i of items) {
@@ -274,7 +374,7 @@ export function createExperiment(vr, onEnd) {
     halo.visible = false;
     errorBanner.visible = false;
     setLiquid();
-    phMeter.updateDisplay(7.00, 22.0, 'READY — ADD REAGENT', '#38bdf8');
+    phMeter.updateDisplay(7.0, 22.0, "READY — ADD REAGENT", "#38bdf8");
     render();
   }
 
@@ -291,10 +391,15 @@ export function createExperiment(vr, onEnd) {
     s.bubbleIntensity = Math.min(1.0, s.bubbleIntensity + 0.8);
     errorBanner.visible = true;
     errorBanner.userData.set(
-      '⚠ LAB PROTOCOL ERROR — WRONG INGREDIENT!',
-      `You used ${wrongName} instead of ${expectedName}!\nReaction contaminated. Click "Reset Bench" or pick the right bottle.`
+      "⚠ LAB PROTOCOL ERROR — WRONG INGREDIENT!",
+      `You used ${wrongName} instead of ${expectedName}!\nReaction contaminated. Click "Reset Bench" or pick the right bottle.`,
     );
-    phMeter.updateDisplay(s.pHVal, s.tempVal + 14.5, 'ERR: CONTAMINATED', '#ef4444');
+    phMeter.updateDisplay(
+      s.pHVal,
+      s.tempVal + 14.5,
+      "ERR: CONTAMINATED",
+      "#ef4444",
+    );
   }
 
   function setLiquid() {
@@ -309,70 +414,86 @@ export function createExperiment(vr, onEnd) {
     const exp = currentExp();
     const step = exp.steps[s.stepIdx];
 
-    if (s.phase === 'ready') {
+    if (s.phase === "ready") {
       info.userData.set(
-        `Protocol: ${exp.title}`,
-        `${exp.equation}\nClick "Start Experiment" or grab ${REAGENTS[exp.steps[0].reagent].formula} to begin.`
+        `Class 10 Protocol: ${exp.title}`,
+        `${exp.equation}\nClick "Start Experiment" or grab ${REAGENTS[exp.steps[0].reagent].formula} to begin.`,
       );
-    } else if (s.phase === 'active' && step) {
+    } else if (s.phase === "active" && step) {
       info.userData.set(
         step.title,
-        `${step.hint}\nBeaker Volume: ${Math.round(s.volumeMl)} mL  |  pH ${s.pHVal.toFixed(2)}  |  ${s.tempVal.toFixed(1)} °C`
+        `${step.hint}\nBeaker Volume: ${Math.round(s.volumeMl)} mL  |  pH ${s.pHVal.toFixed(2)}  |  ${s.tempVal.toFixed(1)} °C`,
       );
-    } else if (s.phase === 'done') {
+    } else if (s.phase === "done") {
       info.userData.set(
         `✓ Experiment Complete — ${exp.title}`,
-        `Final pH: ${s.pHVal.toFixed(2)} | Peak Temp: ${s.tempVal.toFixed(1)} °C | Solid precipitate & gas evolution verified.`
+        `Final pH: ${s.pHVal.toFixed(2)} | Peak Temp: ${s.tempVal.toFixed(1)} °C | Solid precipitate & gas evolution verified.`,
       );
     }
 
-    main.visible = s.phase === 'ready' || s.phase === 'done';
+    main.visible = s.phase === "ready" || s.phase === "done";
     if (main.visible) {
-      main.userData.setLabel(s.phase === 'ready' ? 'Start Experiment' : 'Run Again');
+      main.userData.setLabel(
+        s.phase === "ready" ? "Start Experiment" : "Run Again",
+      );
     }
 
     const free = !s.pouring && !hands.present;
     for (const key of Object.keys(reagents)) {
       reagents[key].userData.hit.userData.disabled = !free;
     }
-    beaker.userData.hit.userData.disabled = !(free && s.held && !s.byHand && s.phase === 'active');
+    beaker.userData.hit.userData.disabled = !(
+      free &&
+      s.held &&
+      !s.byHand &&
+      s.phase === "active"
+    );
 
-    handsBtn.userData.setLabel({
-      off: 'Dual Hands: Off',
-      loading: 'Hands: Starting…',
-      on: 'Dual Hands: On ✓',
-      unavailable: 'Hands: Camera N/A'
-    }[hands.status]);
+    handsBtn.userData.setLabel(
+      {
+        off: "Hands: Off",
+        loading: "Hands: Starting…",
+        on: "Hands: On ✓",
+        unavailable: "Hands: No Camera",
+      }[hands.status],
+    );
 
-    const leftTag = hands.left.present ? (hands.left.pinch ? 'L:PINCH' : 'L:OPEN') : 'L:--';
-    const rightTag = hands.right.present ? (hands.right.pinch ? 'R:PINCH' : 'R:OPEN') : 'R:--';
+    const leftTag = hands.left.present
+      ? hands.left.pinch
+        ? "L:PINCH"
+        : "L:OPEN"
+      : "L:--";
+    const rightTag = hands.right.present
+      ? hands.right.pinch
+        ? "R:PINCH"
+        : "R:OPEN"
+      : "R:--";
     status.userData.set(
-      'Lab Controls',
-      hands.status === 'on'
-        ? `${leftTag}  |  ${rightTag}\nPinch bottle & tilt over beaker`
-        : 'Click bottle → Click beaker\nor Drag bottle over beaker'
+      "3D Controls",
+      hands.status === "on"
+        ? `${leftTag} | ${rightTag}\nMove hand in 3D + Pinch`
+        : "Drag: X/Z (Forward/Back)\nShift+Drag / Wheel: Height",
     );
   }
 
   function mainAction() {
-    if (s.phase === 'ready') {
-      s.phase = 'active';
+    if (s.phase === "ready") {
+      s.phase = "active";
       render();
-    } else if (s.phase === 'done') {
+    } else if (s.phase === "done") {
       reset();
     }
   }
 
   function toggleHands() {
-    if (hands.status === 'on' || hands.status === 'loading') hands.stop();
+    if (hands.status === "on" || hands.status === "loading") hands.stop();
     else hands.start();
     render();
   }
 
-  // ---- Click / Gaze Actions ------------------------------------------------
   function pick(b) {
     if (s.pouring) return;
-    if (s.phase === 'ready') s.phase = 'active';
+    if (s.phase === "ready") s.phase = "active";
     const step = currentExp().steps[s.stepIdx];
     if (!step) return;
 
@@ -390,7 +511,7 @@ export function createExperiment(vr, onEnd) {
   }
 
   function pour() {
-    if (s.pouring || !s.held || s.phase !== 'active') return;
+    if (s.pouring || !s.held || s.phase !== "active") return;
     const step = currentExp().steps[s.stepIdx];
     if (!step) return;
 
@@ -414,7 +535,7 @@ export function createExperiment(vr, onEnd) {
       color1: new THREE.Color(step.liquidColor),
       ph0: s.pHVal,
       temp0: s.tempVal,
-      from: s.held.position.clone()
+      from: s.held.position.clone(),
     };
     s.armed = false;
     render();
@@ -434,16 +555,22 @@ export function createExperiment(vr, onEnd) {
     s.pHVal = p.step.pH;
     s.tempVal = p.step.temp;
 
-    const statusLabel = s.pHVal < 6.4 ? 'ACIDIC SOLUTION' : s.pHVal > 7.6 ? 'ALKALINE / PRECIP' : 'NEUTRALIZED (pH 7)';
-    const lcdColor = s.pHVal < 6.4 ? '#f87171' : s.pHVal > 7.6 ? '#38bdf8' : '#4ade80';
+    const statusLabel =
+      s.pHVal < 6.4
+        ? "ACIDIC SOLUTION"
+        : s.pHVal > 7.6
+          ? "ALKALINE / PRECIP"
+          : "NEUTRALIZED (pH 7)";
+    const lcdColor =
+      s.pHVal < 6.4 ? "#f87171" : s.pHVal > 7.6 ? "#38bdf8" : "#4ade80";
     phMeter.updateDisplay(s.pHVal, s.tempVal, statusLabel, lcdColor);
 
     s.stepIdx++;
     if (s.stepIdx >= currentExp().steps.length) {
-      s.phase = 'done';
+      s.phase = "done";
     }
 
-    if (!s.byHand || s.input === 'released') {
+    if (!s.byHand || s.input === "released") {
       s.input = null;
       putDown();
     }
@@ -465,43 +592,93 @@ export function createExperiment(vr, onEnd) {
     it.userData.falling = true;
   }
 
-  // ---- Dual-Hand & Pointer Interaction -------------------------------------
-  const ray = new THREE.Raycaster(), tmp = new THREE.Vector3(), dir = new THREE.Vector3();
+  // ---- Full 3D Raycasting & Plane Intersection (X, Y, Z) -------------------
+  const ray = new THREE.Raycaster(),
+    tmp = new THREE.Vector3(),
+    dir = new THREE.Vector3();
+  const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   function handDir(x, y) {
-    const gain = 1.32;
-    return dir.set((x - 0.5) * 2 * hands.tanX() * gain, -(y - 0.5) * 2 * hands.tanY() * gain, -1)
+    const gain = 1.35;
+    return dir
+      .set(
+        (x - 0.5) * 2 * hands.tanX() * gain,
+        -(y - 0.5) * 2 * hands.tanY() * gain,
+        -1,
+      )
       .normalize()
       .applyQuaternion(vr.head.quaternion);
   }
 
-  function carryPoint(d, out) {
-    const t = d.z < -0.15 ? Math.min(2.6, (VR_TABLE.z + 0.08 - vr.head.position.z) / d.z) : 1.45;
+  function handWorldPoint(x, y, depth, out) {
+    const d = handDir(x, y);
+    const targetZ = VR_TABLE.z + 0.35 - depth * 0.75;
+    const t =
+      Math.abs(d.z) > 0.12
+        ? THREE.MathUtils.clamp((targetZ - vr.head.position.z) / d.z, 0.55, 2.5)
+        : 1.45;
     return out.copy(d).multiplyScalar(t).add(vr.head.position);
   }
 
+  function rayToTablePlane(d, planeY, out) {
+    table.updateMatrixWorld();
+    const worldY = VR_TABLE.y + planeY;
+    benchPlane.constant = -worldY;
+    ray.set(vr.head.position, d);
+    if (!ray.ray.intersectPlane(benchPlane, out)) {
+      const t =
+        Math.abs(d.z) > 0.15
+          ? THREE.MathUtils.clamp(
+              (VR_TABLE.z - vr.head.position.z) / d.z,
+              0.5,
+              2.6,
+            )
+          : 1.5;
+      out.copy(d).multiplyScalar(t).add(vr.head.position);
+    }
+    return table.worldToLocal(out);
+  }
+
   function itemAt(d) {
-    let best = null, bestA = Infinity;
+    let best = null,
+      bestA = Infinity;
     table.updateMatrixWorld();
     for (const it of items) {
-      table.localToWorld(tmp.copy(it.position).setY(it.position.y + it.userData.mid)).sub(vr.head.position);
+      table
+        .localToWorld(
+          tmp.copy(it.position).setY(it.position.y + it.userData.mid),
+        )
+        .sub(vr.head.position);
       const a = d.angleTo(tmp);
-      const reach = Math.atan(0.16 / tmp.length()) + 0.035;
-      if (a < reach && a < bestA) { best = it; bestA = a; }
+      const reach = Math.atan(0.17 / tmp.length()) + 0.04;
+      if (a < reach && a < bestA) {
+        best = it;
+        bestA = a;
+      }
     }
     return best;
   }
 
-  function onPlane(d, out) {
-    carryPoint(d, out);
-    table.updateMatrixWorld();
-    return table.worldToLocal(out);
-  }
-
-  function grab(it, d, input, side = 'Right') {
+  function grab(it, d, input, side = "Right", handDepth = 0.5) {
     if (s.held && s.held !== it) putDown();
-    if (s.phase === 'ready') s.phase = 'active';
-    s.offset.copy(it.position).sub(onPlane(d, tmp));
+    if (s.phase === "ready") s.phase = "active";
+    s.liftOffset = Math.max(0.18, it.position.y - it.userData.restY + 0.18);
+
+    if (input === "hand") {
+      handWorldPoint(
+        hands[side.toLowerCase()].x,
+        hands[side.toLowerCase()].y,
+        handDepth,
+        tmp,
+      );
+      table.updateMatrixWorld();
+      table.worldToLocal(tmp);
+      s.offset.copy(it.position).sub(tmp);
+    } else {
+      rayToTablePlane(d, it.userData.restY + s.liftOffset, tmp);
+      s.offset.set(it.position.x - tmp.x, 0, it.position.z - tmp.z);
+    }
+
     s.held = it;
     s.heldBySide = side;
     s.byHand = true;
@@ -509,7 +686,11 @@ export function createExperiment(vr, onEnd) {
     s.hover = 0;
     s.snapped = false;
     it.userData.falling = false;
-    s.armed = Math.hypot(it.position.x - beaker.position.x, it.position.z - beaker.position.z) > SNAP;
+    s.armed =
+      Math.hypot(
+        it.position.x - beaker.position.x,
+        it.position.z - beaker.position.z,
+      ) > SNAP;
     render();
   }
 
@@ -520,19 +701,19 @@ export function createExperiment(vr, onEnd) {
     render();
   }
 
-  function follow(d, dt) {
+  function follow3D(targetTablePos, dt) {
     const it = s.held;
     const u = it.userData;
     const bp = beaker.position;
-    onPlane(d, tmp).add(s.offset);
-    const x = THREE.MathUtils.clamp(tmp.x, -1.12, 1.12);
-    const z = THREE.MathUtils.clamp(tmp.z, -0.42, 0.42);
-    const y = THREE.MathUtils.clamp(tmp.y, u.restY, 0.85);
-    const k = Math.min(1, dt * 18);
+    const x = THREE.MathUtils.clamp(targetTablePos.x, -1.18, 1.18);
+    const z = THREE.MathUtils.clamp(targetTablePos.z, -0.48, 0.48);
+    const y = THREE.MathUtils.clamp(targetTablePos.y, u.restY, 0.9);
+    const k = Math.min(1, dt * 20);
 
     const pourable = it !== beaker;
     const gap = Math.hypot(x - bp.x, z - bp.z);
-    const near = pourable && gap < (s.snapped ? UNSNAP : SNAP) && y > bp.y + 0.14;
+    const near =
+      pourable && gap < (s.snapped ? UNSNAP : SNAP) && y > bp.y + 0.12;
 
     if (pourable && !near && gap > SNAP) {
       s.armed = true;
@@ -553,15 +734,19 @@ export function createExperiment(vr, onEnd) {
       it.position.x += (x - it.position.x) * k;
       it.position.y += (y - it.position.y) * k;
       it.position.z += (z - it.position.z) * k;
-      // Subtle tilt preview as bottle approaches beaker
-      const tiltHint = pourable ? THREE.MathUtils.clamp(1 - gap / 0.55, 0, 1) * 0.45 : 0;
+      const tiltHint = pourable
+        ? THREE.MathUtils.clamp(1 - gap / 0.55, 0, 1) * 0.45
+        : 0;
       const side = x < bp.x ? -1 : 1;
       it.rotation.z += (side * tiltHint - it.rotation.z) * k;
       return;
     }
 
     const side = x < bp.x ? -1 : 1;
-    it.position.lerp(tmp.set(bp.x + side * 0.16, bp.y + BEAKER_H + 0.16, bp.z), k);
+    it.position.lerp(
+      tmp.set(bp.x + side * 0.145, bp.y + BEAKER_H + 0.14, bp.z),
+      k,
+    );
     it.rotation.z += (side * 0.85 - it.rotation.z) * k;
     s.hover += dt;
     charge.position.set(bp.x, bp.y + BEAKER_H + 0.02, bp.z);
@@ -576,15 +761,26 @@ export function createExperiment(vr, onEnd) {
   function buttonAt(d) {
     ray.set(vr.head.position, d);
     vr.scene.updateMatrixWorld();
-    return ray.intersectObjects(vr.selectables().filter(o => o.geometry.type === 'PlaneGeometry'), false)[0]?.object ?? null;
+    return (
+      ray.intersectObjects(
+        vr.selectables().filter((o) => o.geometry.type === "PlaneGeometry"),
+        false,
+      )[0]?.object ?? null
+    );
   }
 
   const worldHandPts = Array.from({ length: 21 }, () => new THREE.Vector3());
 
-  function updateSingleDoctorHand(slot, rig, wasPinchKey, dt) {
+  function updateSingleHand(slot, rig, wasPinchKey, dt) {
     rig.group.visible = slot.present;
     if (!slot.present) {
-      if (s.byHand && s.held && s.input === 'hand' && s.heldBySide === slot.side && !s.pouring) {
+      if (
+        s.byHand &&
+        s.held &&
+        s.input === "hand" &&
+        s.heldBySide === slot.side &&
+        !s.pouring
+      ) {
         letGo();
       }
       s[wasPinchKey] = false;
@@ -592,11 +788,10 @@ export function createExperiment(vr, onEnd) {
     }
 
     slot.points.forEach((p, idx) => {
-      carryPoint(handDir(p.x, p.y), worldHandPts[idx]);
-      // Add subtle finger depth variation
-      worldHandPts[idx].z -= (p.z || 0) * 0.25;
+      handWorldPoint(p.x, p.y, slot.depth, worldHandPts[idx]);
+      worldHandPts[idx].z -= (p.z || 0) * 0.22;
     });
-    rig.updateFromPoints(worldHandPts, slot.pinch);
+    rig.updateFromPoints(worldHandPts, slot.pinch, vr.head.position);
 
     const d = handDir(slot.x, slot.y);
     const started = slot.pinch && !s[wasPinchKey];
@@ -606,16 +801,21 @@ export function createExperiment(vr, onEnd) {
 
     if (started) {
       const it = itemAt(d);
-      if (it) grab(it, d.clone(), 'hand', slot.side);
+      if (it) grab(it, d.clone(), "hand", slot.side, slot.depth);
       else {
         const b = buttonAt(d);
-        if (b) { s.press = b; s.pressed = 0; }
+        if (b) {
+          s.press = b;
+          s.pressed = 0;
+        }
       }
     }
 
     if (s.press && slot.pinch) {
       if (buttonAt(d) === s.press) {
-        s.press.scale.setScalar(1 + 0.14 * Math.min(1, (s.pressed += dt) / HOLD_PRESS));
+        s.press.scale.setScalar(
+          1 + 0.14 * Math.min(1, (s.pressed += dt) / HOLD_PRESS),
+        );
         if (s.pressed >= HOLD_PRESS) {
           const b = s.press;
           s.press = null;
@@ -628,26 +828,66 @@ export function createExperiment(vr, onEnd) {
       }
     }
 
-    if (s.held && s.byHand && s.input === 'hand' && s.heldBySide === slot.side) {
-      if (!slot.pinch) letGo();
-      else follow(d, dt);
+    if (
+      s.held &&
+      s.byHand &&
+      s.input === "hand" &&
+      s.heldBySide === slot.side
+    ) {
+      if (!slot.pinch) {
+        letGo();
+      } else {
+        handWorldPoint(slot.x, slot.y, slot.depth, tmp);
+        table.updateMatrixWorld();
+        table.worldToLocal(tmp).add(s.offset);
+        follow3D(tmp, dt);
+      }
     }
 
     return s.held || !slot.present ? null : itemAt(d);
   }
 
-  let lastStatus = '';
+  let lastStatus = "";
   function handInput(dt) {
     const key = `${hands.status}${hands.left.present}${hands.left.pinch}${hands.right.present}${hands.right.pinch}`;
-    if (key !== lastStatus) { lastStatus = key; render(); }
+    if (key !== lastStatus) {
+      lastStatus = key;
+      render();
+    }
 
-    const hLeft = updateSingleDoctorHand(hands.left, leftDoctorHand, 'wasPinchLeft', dt);
-    const hRight = updateSingleDoctorHand(hands.right, rightDoctorHand, 'wasPinchRight', dt);
+    const hLeft = updateSingleHand(hands.left, leftHandRig, "wasPinchLeft", dt);
+    const hRight = updateSingleHand(
+      hands.right,
+      rightHandRig,
+      "wasPinchRight",
+      dt,
+    );
     return hRight || hLeft;
   }
 
-  // ---- Desktop / Touch Drag Controls ---------------------------------------
+  // ---- Desktop / Touch 3D Drag Controls (X/Z horizontal + Shift/Wheel Y height)
   let touching = null;
+  let shiftHeld = false;
+  addEventListener("keydown", (e) => {
+    if (e.key === "Shift") shiftHeld = true;
+  });
+  addEventListener("keyup", (e) => {
+    if (e.key === "Shift") shiftHeld = false;
+  });
+  addEventListener(
+    "wheel",
+    (e) => {
+      if (s.held && s.byHand && s.input === "touch") {
+        s.liftOffset = THREE.MathUtils.clamp(
+          s.liftOffset - Math.sign(e.deltaY) * 0.06,
+          0.02,
+          0.75,
+        );
+      }
+    },
+    { passive: true },
+  );
+
   function touchDir(p) {
     ray.setFromCamera(p, vr.head);
     return ray.ray.direction.clone();
@@ -660,15 +900,33 @@ export function createExperiment(vr, onEnd) {
       if (buttonAt(touchDir(p))) return false;
       const it = itemAt(touchDir(p));
       if (!it) return false;
-      touching = { it, start: p.clone(), now: p.clone(), dragging: false };
+      touching = {
+        it,
+        start: p.clone(),
+        now: p.clone(),
+        lastY: p.y,
+        dragging: false,
+      };
       return true;
     },
     move(p) {
       if (!touching) return;
+      if (shiftHeld) {
+        s.liftOffset = THREE.MathUtils.clamp(
+          s.liftOffset + (p.y - touching.lastY) * 0.85,
+          0.02,
+          0.75,
+        );
+      }
+      touching.lastY = p.y;
       touching.now.copy(p);
-      if (!touching.dragging && p.distanceTo(touching.start) > 0.03 && !s.pouring) {
+      if (
+        !touching.dragging &&
+        p.distanceTo(touching.start) > 0.025 &&
+        !s.pouring
+      ) {
         touching.dragging = true;
-        grab(touching.it, touchDir(touching.start), 'touch', 'Mouse');
+        grab(touching.it, touchDir(touching.start), "touch", "Mouse");
       }
     },
     up(cancelled) {
@@ -677,23 +935,22 @@ export function createExperiment(vr, onEnd) {
       if (!t) return;
       if (t.dragging) {
         if (!s.pouring && s.held === t.it) letGo();
-        else if (s.pouring) s.input = 'released';
+        else if (s.pouring) s.input = "released";
       } else if (!cancelled && !t.it.userData.hit.userData.disabled) {
         t.it.userData.hit.userData.onSelect();
       }
-    }
+    },
   };
 
-  // ---- Frame Animation: Pouring Tilt, Particle Illusions & LCD Updates ------
-  const pMat = new THREE.Matrix4();
-  const pPos = new THREE.Vector3();
-  const pQuat = new THREE.Quaternion();
-  const pScale = new THREE.Vector3();
+  // ---- Frame Animation -----------------------------------------------------
+  const pMat = new THREE.Matrix4(),
+    pPos = new THREE.Vector3(),
+    pQuat = new THREE.Quaternion(),
+    pScale = new THREE.Vector3();
 
   function updateParticles(t, dt) {
     const liqTop = Math.max(0.03, liquid.scale.y);
 
-    // 1. Effervescent CO2 Gas Bubbles rising inside liquid
     for (let i = 0; i < BUBBLE_N; i++) {
       const b = bubbleData[i];
       if (s.bubbleIntensity <= 0.01 || s.volumeMl < 5) {
@@ -711,18 +968,18 @@ export function createExperiment(vr, onEnd) {
     }
     bubbleMesh.instanceMatrix.needsUpdate = true;
 
-    // 2. Solid Precipitate Crystals swirling and settling on beaker floor
     for (let i = 0; i < PRECIP_N; i++) {
       const pr = precipData[i];
       if (s.precipIntensity <= 0.01 || s.volumeMl < 5) {
         pScale.setScalar(0);
       } else {
         pr.swirl += dt * (0.6 + s.bubbleIntensity * 2.5);
-        const swirlLift = s.bubbleIntensity * 0.035 * Math.abs(Math.sin(pr.swirl));
+        const swirlLift =
+          s.bubbleIntensity * 0.035 * Math.abs(Math.sin(pr.swirl));
         pPos.set(
           pr.x * Math.cos(pr.swirl * 0.2) - pr.z * Math.sin(pr.swirl * 0.2),
           pr.y + swirlLift,
-          pr.x * Math.sin(pr.swirl * 0.2) + pr.z * Math.cos(pr.swirl * 0.2)
+          pr.x * Math.sin(pr.swirl * 0.2) + pr.z * Math.cos(pr.swirl * 0.2),
         );
         pScale.setScalar(s.precipIntensity * 1.15);
       }
@@ -731,7 +988,6 @@ export function createExperiment(vr, onEnd) {
     }
     precipMesh.instanceMatrix.needsUpdate = true;
 
-    // 3. Exothermic Vapor / Smoke Plumes rising above rim
     for (let i = 0; i < VAPOR_N; i++) {
       const v = vaporData[i];
       if (s.vaporIntensity <= 0.01) {
@@ -752,8 +1008,18 @@ export function createExperiment(vr, onEnd) {
 
   function update(t, dt) {
     const hovered = handInput(dt);
-    if (touching?.dragging && s.held === touching.it && s.input === 'touch' && !s.pouring) {
-      follow(touchDir(touching.now), dt);
+    if (
+      touching?.dragging &&
+      s.held === touching.it &&
+      s.input === "touch" &&
+      !s.pouring
+    ) {
+      const planeY = touching.it.userData.restY + s.liftOffset;
+      rayToTablePlane(touchDir(touching.now), planeY, tmp);
+      tmp.x += s.offset.x;
+      tmp.z += s.offset.z;
+      tmp.y = planeY;
+      follow3D(tmp, dt);
     }
 
     if (s.errorTimer > 0) {
@@ -762,7 +1028,8 @@ export function createExperiment(vr, onEnd) {
     }
 
     halo.visible = !!hovered && !s.pouring;
-    if (halo.visible) halo.position.set(hovered.position.x, 0.005, hovered.position.z);
+    if (halo.visible)
+      halo.position.set(hovered.position.x, 0.005, hovered.position.z);
 
     for (const it of items) {
       if (it.userData.falling) {
@@ -782,8 +1049,11 @@ export function createExperiment(vr, onEnd) {
     const go = Math.min(1, p.t / 0.24);
     const bp = beaker.position;
 
-    // Smoothly move bottle to beaker lip and tilt realistically (~108 degrees)
-    b.position.lerpVectors(p.from, tmp.set(bp.x + p.side * 0.145, bp.y + BEAKER_H + 0.14, bp.z), go);
+    b.position.lerpVectors(
+      p.from,
+      tmp.set(bp.x + p.side * 0.145, bp.y + BEAKER_H + 0.14, bp.z),
+      go,
+    );
     b.rotation.z = p.side * 1.88 * go;
 
     const f = THREE.MathUtils.clamp((p.t - 0.22) / 0.72, 0, 1);
@@ -804,7 +1074,7 @@ export function createExperiment(vr, onEnd) {
     setLiquid();
     if ((p.drawn = (p.drawn || 0) + dt) > 0.1) {
       p.drawn = 0;
-      phMeter.updateDisplay(s.pHVal, s.tempVal, 'REACTING…', '#fbbf24');
+      phMeter.updateDisplay(s.pHVal, s.tempVal, "REACTING…", "#fbbf24");
     }
 
     if (p.t >= 1) finishPour();
@@ -821,11 +1091,13 @@ export function createExperiment(vr, onEnd) {
     items,
     state: s,
     placing: { on: false },
-    enter() { render(); },
+    enter() {
+      render();
+    },
     update,
     reset,
     setMode,
     confirmPlace() {},
-    leave
+    leave,
   };
 }
