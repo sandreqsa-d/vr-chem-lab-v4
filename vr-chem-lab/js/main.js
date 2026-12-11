@@ -1,47 +1,63 @@
-// js/main.js — Entry Controller with Instant Mobile Fullscreen & VR Stereo Alignment Controls
+// js/main.js — Main Entry Point for VR ChemLab (Console Dashboard + Dual-Hand & Gaze Controls)
 import * as THREE from '../vendor/three.module.min.js';
 import { createVR } from './vr.js';
 import { buildRoom } from './room.js';
 import { createExperiment } from './experiment.js';
 import { hands } from './hands.js';
 
-const $ = id => document.getElementById(id);
+const $ = (id) => document.getElementById(id);
 
 try {
   const vr = createVR();
   const room = buildRoom(vr.scene);
 
-  let running = false, wakeLock = null;
-  const experiment = createExperiment(vr, message => endSession(message));
+  let running = false;
+  let wakeLock = null;
+
+  const experiment = createExperiment(vr);
   vr.scene.add(experiment.group);
 
-  document.querySelectorAll('[data-cam]').forEach(b => {
+  // Camera angle presets for desktop/mobile non-headset mode
+  document.querySelectorAll('[data-cam]').forEach((b) => {
     b.onclick = () => {
-      document.querySelectorAll('[data-cam]').forEach(x => x.classList.remove('active'));
+      document.querySelectorAll('[data-cam]').forEach((x) => x.classList.remove('active'));
       b.classList.add('active');
       vr.setCameraPreset(b.dataset.cam);
     };
   });
 
-  // Wire up mobile/touch perimeter walk D-pad
-  document.querySelectorAll('[data-move]').forEach(btn => {
+  // Mobile/touch walk D-pad
+  document.querySelectorAll('[data-move]').forEach((btn) => {
     const dir = btn.dataset.move;
-    const setDir = active => {
+    const setDir = (active) => {
       const val = active ? 1 : 0;
       if (dir === 'fwd') vr.moveInput.forward = val;
       if (dir === 'back') vr.moveInput.forward = -val;
       if (dir === 'left') vr.moveInput.right = -val;
       if (dir === 'right') vr.moveInput.right = val;
     };
-    btn.addEventListener('pointerdown', e => { e.preventDefault(); setDir(true); });
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      setDir(true);
+    });
     btn.addEventListener('pointerup', () => setDir(false));
     btn.addEventListener('pointerleave', () => setDir(false));
     btn.addEventListener('pointercancel', () => setDir(false));
   });
 
   // VR Stereo Eye Alignment & Fullscreen HUD buttons
-  if ($('eyeCloser')) $('eyeCloser').onclick = () => { vr.adjustConvergence(0.015); updateAlignLabel(); };
-  if ($('eyeWider')) $('eyeWider').onclick = () => { vr.adjustConvergence(-0.015); updateAlignLabel(); };
+  if ($('eyeCloser')) {
+    $('eyeCloser').onclick = () => {
+      vr.adjustConvergence(0.015);
+      updateAlignLabel();
+    };
+  }
+  if ($('eyeWider')) {
+    $('eyeWider').onclick = () => {
+      vr.adjustConvergence(-0.015);
+      updateAlignLabel();
+    };
+  }
   if ($('vrCenter')) $('vrCenter').onclick = () => vr.recenter();
   if ($('vrExit')) $('vrExit').onclick = () => endSession('VR Lab session ended.');
   if ($('btnFullscreen')) {
@@ -65,7 +81,7 @@ try {
     try {
       $('note').textContent = '';
 
-      // MUST run synchronously on user tap BEFORE any await so mobile Chrome grants fullscreen
+      // Request fullscreen synchronously inside the user tap gesture
       if (headset) {
         const el = document.documentElement;
         const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
@@ -75,24 +91,37 @@ try {
 
       if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
         try {
-          if (await DeviceOrientationEvent.requestPermission() !== 'granted') {
+          if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') {
             $('note').textContent = 'Motion access denied: drag screen to look around.';
           }
         } catch {}
       }
       if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
-        try { await DeviceMotionEvent.requestPermission(); } catch {}
+        try {
+          await DeviceMotionEvent.requestPermission();
+        } catch {}
       }
 
       room.visible = true;
       vr.scene.background = new THREE.Color('#cfd8e3');
       hands.start(headset);
 
-      Object.assign(vr.state, { ar: false, stereo: headset, lensOn: true, gazeOn: headset, steady: null, backdrop: false });
+      Object.assign(vr.state, {
+        ar: false,
+        stereo: headset,
+        lensOn: true,
+        gazeOn: headset,
+        steady: null,
+        backdrop: false,
+      });
+
       $('hudTop').style.display = headset ? 'none' : 'flex';
       $('walkPad').style.display = headset ? 'none' : 'grid';
       $('vrHud').style.display = headset ? 'flex' : 'none';
-      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+
+      try {
+        wakeLock = await navigator.wakeLock?.request('screen');
+      } catch {}
 
       $('start').style.display = 'none';
       vr.recenter();
@@ -126,12 +155,17 @@ try {
   $('startHand').onclick = () => begin(false);
   $('exit').onclick = () => endSession('Lab session ended.');
 
-  hands.preload()
-    .then(() => $('tracker').textContent = 'Hand Sensors Ready ✓')
-    .catch(() => $('tracker').textContent = 'Mouse / Touch / VR Controls Ready ✓');
+  hands
+    .preload()
+    .then(() => {
+      $('tracker').textContent = 'Hand Sensors Ready ✓';
+    })
+    .catch(() => {
+      $('tracker').textContent = 'Mouse / Touch / VR Controls Ready ✓';
+    });
 
   let last = performance.now();
-  vr.renderer.setAnimationLoop(now => {
+  vr.renderer.setAnimationLoop((now) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!running) return;

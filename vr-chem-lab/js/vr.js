@@ -1,387 +1,331 @@
-// js/vr.js — 6-DOF Step/Lean Real-World Movement, Calibrated Stereo Fusion & Zero-Flicker Renderer
+// js/vr.js — Optimized Stereo Renderer, Real-Time FPS Counter & Step-Impulse Walking
 import * as THREE from '../vendor/three.module.min.js';
 
-export const DWELL = 1.5;
+function createStereoBarrelMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: null },
+      eyeOffset: { value: new THREE.Vector2(0, 0) },
+      k1: { value: 0.16 },
+      k2: { value: 0.04 },
+      scale: { value: 0.90 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform vec2 eyeOffset;
+      uniform float k1;
+      uniform float k2;
+      uniform float scale;
+      varying vec2 vUv;
+      void main() {
+        vec2 centered = (vUv - 0.5) * 2.0 + eyeOffset;
+        float r2 = dot(centered, centered);
+        float factor = 1.0 + k1 * r2 + k2 * r2 * r2;
+        vec2 distorted = centered * factor * scale;
+        vec2 uv = distorted * 0.5 + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+          gl_FragColor = vec4(0.02, 0.03, 0.05, 1.0);
+          return;
+        }
+        gl_FragColor = texture2D(tDiffuse, uv);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+}
 
 export function createVR() {
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    powerPreference: 'high-performance',
-    stencil: false
-  });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
-  renderer.shadowMap.enabled = false;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
   document.body.prepend(renderer.domElement);
 
+  // Live FPS Counter Badge
+  const fpsBadge = document.createElement('div');
+  fpsBadge.id = 'fpsCounter';
+  fpsBadge.style.cssText =
+    'position:fixed;top:10px;left:10px;z-index:9999;padding:4px 9px;border-radius:6px;' +
+    'background:rgba(8,13,23,0.78);border:1px solid rgba(56,189,248,0.45);color:#34d399;' +
+    'font:700 12px/1.2 monospace;pointer-events:none;user-select:none;';
+  fpsBadge.textContent = 'FPS: --';
+  document.body.appendChild(fpsBadge);
+
+  let fpsFrames = 0;
+  let fpsLastTime = performance.now();
+
   const scene = new THREE.Scene();
-  const head = new THREE.PerspectiveCamera(65, 1, 0.08, 45);
-  head.position.set(0, 1.58, 0.35);
+  scene.background = new THREE.Color('#080d17');
+
+  const START_POS = new THREE.Vector3(0, 1.44, 0.14);
+  const head = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.04, 35);
+  head.position.copy(START_POS);
+  head.rotation.order = 'YXZ';
   scene.add(head);
-  const eyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
 
-  // Stereo calibration parameters (persisted in localStorage so your headset stays tuned)
-  const savedCal = (() => {
-    try { return JSON.parse(localStorage.getItem('chemlab_vr_cal') || '{}'); } catch { return {}; }
-  })();
-  const stereoCal = {
-    ipd: savedCal.ipd ?? 0.062,          // virtual eye separation (meters)
-    convergence: savedCal.convergence ?? 0.045, // horizontal UV shift so left/right images fuse cleanly
-    distortion: savedCal.distortion ?? 0.08     // gentle barrel distortion (0 = flat lenses)
-  };
-  function saveCal() {
-    try { localStorage.setItem('chemlab_vr_cal', JSON.stringify(stereoCal)); } catch {}
-  }
-
-  const target = new THREE.WebGLRenderTarget(4, 4);
-  target.texture.colorSpace = THREE.SRGBColorSpace;
-  const lens = new THREE.ShaderMaterial({
-    uniforms: {
-      map: { value: target.texture },
-      aspect: { value: 1 },
-      k1: { value: stereoCal.distortion },
-      k2: { value: stereoCal.distortion * 0.4 },
-      shift: { value: stereoCal.convergence }
-    },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
-    fragmentShader: `uniform sampler2D map; uniform float aspect,k1,k2,shift; varying vec2 vUv;
-      void main(){
-        float eye = step(0.5, vUv.x);
-        float dir = eye < 0.5 ? 1.0 : -1.0;
-        vec2 p = vec2(vUv.x*2.0-eye, vUv.y)*2.0-1.0;
-        p.x += dir * shift;
-        vec2 q = vec2(p.x*aspect, p.y);
-        float r2 = dot(q,q);
-        vec2 s = p*(1.0+k1*r2+k2*r2*r2)/(1.0+k1*0.35);
-        if (max(abs(s.x),abs(s.y))>1.0) { gl_FragColor=vec4(0.,0.,0.,1.); return; }
-        s = s*0.5+0.5;
-        gl_FragColor = texture2D(map, vec2((s.x+eye)*0.5, s.y));
-        #include <colorspace_fragment>
-      }`,
-    depthTest: false,
-    depthWrite: false
-  });
-  const quadScene = new THREE.Scene(), quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lens));
+  const leftEye = new THREE.PerspectiveCamera(76, (innerWidth * 0.5) / innerHeight, 0.04, 35);
+  const rightEye = new THREE.PerspectiveCamera(76, (innerWidth * 0.5) / innerHeight, 0.04, 35);
 
   const state = {
+    ar: false,
     stereo: false,
     lensOn: true,
-    sensor: false,
-    ar: false,
     gazeOn: false,
     steady: null,
     backdrop: false,
-    realWalk: true // enables physical step + body-lean movement in real life
   };
 
-  function viewFov() {
-    if (state.stereo) return 82;
-    return innerWidth < innerHeight ? 76 : 62;
+  const savedCal = JSON.parse(localStorage.getItem('vr_chemlab_cal') || '{}');
+  const stereoCal = {
+    ipd: savedCal.ipd ?? 0.062,
+    convergence: savedCal.convergence ?? 0.035,
+  };
+
+  function adjustConvergence(delta) {
+    stereoCal.convergence = THREE.MathUtils.clamp(stereoCal.convergence + delta, -0.06, 0.14);
+    localStorage.setItem('vr_chemlab_cal', JSON.stringify(stereoCal));
   }
 
-  function resize() {
-    renderer.setSize(innerWidth, innerHeight);
-    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
-    target.setSize(s.x, s.y);
+  let rtLeft = new THREE.WebGLRenderTarget(800, 800);
+  let rtRight = new THREE.WebGLRenderTarget(800, 800);
+  const postScene = new THREE.Scene();
+  const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const barrelMat = createStereoBarrelMaterial();
+  const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), barrelMat);
+  postScene.add(postQuad);
+
+  function resizeTargets() {
+    const dpr = Math.min(devicePixelRatio, 1.25);
+    const w = Math.max(256, Math.floor(innerWidth * dpr * 0.5));
+    const h = Math.max(256, Math.floor(innerHeight * dpr));
+    rtLeft.setSize(w, h);
+    rtRight.setSize(w, h);
   }
-  addEventListener('resize', resize);
-  resize();
+  resizeTargets();
 
-  // ---- Orientation + Real-Life Step/Lean 3D Movement ----------------------
-  const orient = { alpha: 0, beta: 0, gamma: 0 };
-  const euler = new THREE.Euler(), q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
-  const qScreen = new THREE.Quaternion(), qDev = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
-  let yawOffset = 0, needCenter = true, dragYaw = 0, dragPitch = -0.18, drag = null;
-  let neutralPitch = null;
-  let stepMomentum = 0;
-  let lastAccelMag = 9.8;
-  let lastStepTime = 0;
+  const look = { yaw: 0, pitch: -0.34 };
+  let gyroYawOffset = null;
+  let rawAlpha = 0, rawBeta = 0, rawGamma = 0;
+  let hasGyro = false;
 
-  const keys = new Set();
   const moveInput = { forward: 0, right: 0 };
+  const keys = {};
+  window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
-  addEventListener('keydown', e => {
-    if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-    keys.add(e.code);
+  let dragging = false, lastX = 0, lastY = 0;
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 || e.shiftKey) {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
   });
-  addEventListener('keyup', e => keys.delete(e.code));
+  window.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    look.yaw -= (e.clientX - lastX) * 0.004;
+    look.pitch = THREE.MathUtils.clamp(look.pitch - (e.clientY - lastY) * 0.004, -1.35, 1.25);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  window.addEventListener('pointerup', () => { dragging = false; });
 
-  addEventListener('wheel', e => {
-    if (state.stereo) return;
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(head.quaternion);
-    head.position.addScaledVector(forward, -Math.sign(e.deltaY) * 0.16);
-    clampPerimeter();
-  }, { passive: true });
+  const zee = new THREE.Vector3(0, 0, 1);
+  const euler = new THREE.Euler();
+  const q0 = new THREE.Quaternion();
+  const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+  const gyroQuat = new THREE.Quaternion();
 
-  function clampPerimeter() {
-    head.position.x = THREE.MathUtils.clamp(head.position.x, -3.4, 3.4);
-    head.position.z = THREE.MathUtils.clamp(head.position.z, -3.3, 2.2);
-    head.position.y = THREE.MathUtils.clamp(head.position.y, 1.15, 2.15);
+  window.addEventListener('deviceorientation', (e) => {
+    if (e.alpha == null) return;
+    hasGyro = true;
+    rawAlpha = THREE.MathUtils.degToRad(e.alpha);
+    rawBeta = THREE.MathUtils.degToRad(e.beta || 0);
+    rawGamma = THREE.MathUtils.degToRad(e.gamma || 0);
+  });
+
+  // Step-impulse walking (head tilt does NOT move)
+  let stepMomentum = 0;
+  let lastStepTime = 0;
+  let lastVertAcc = 0;
+
+  window.addEventListener('devicemotion', (e) => {
+    const lin = e.acceleration;
+    const accG = e.accelerationIncludingGravity;
+    const now = performance.now();
+
+    if (lin && (lin.x !== null || lin.y !== null || lin.z !== null)) {
+      const mag = Math.hypot(lin.x || 0, lin.y || 0, lin.z || 0);
+      if (mag > 1.45 && mag < 14.0 && now - lastStepTime > 340) {
+        lastStepTime = now;
+        stepMomentum = Math.min(1.1, stepMomentum + 0.42);
+      }
+    } else if (accG) {
+      const total = Math.hypot(accG.x || 0, accG.y || 0, accG.z || 0);
+      const delta = Math.abs(total - lastVertAcc);
+      lastVertAcc = total;
+      if (delta > 1.8 && now - lastStepTime > 360) {
+        lastStepTime = now;
+        stepMomentum = Math.min(1.0, stepMomentum + 0.38);
+      }
+    }
+  });
+
+  function recenter() {
+    head.position.copy(START_POS);
+    look.yaw = 0;
+    look.pitch = -0.34;
+    stepMomentum = 0;
+    if (hasGyro) gyroYawOffset = rawAlpha;
   }
 
   function setCameraPreset(preset) {
-    needCenter = true;
-    neutralPitch = null;
-    stepMomentum = 0;
-    if (preset === 'front') {
-      head.position.set(0, 1.58, 0.35);
-      dragYaw = 0; dragPitch = -0.18;
-    } else if (preset === 'left') {
-      head.position.set(-1.55, 1.52, -1.45);
-      dragYaw = -Math.PI / 2; dragPitch = -0.22;
-    } else if (preset === 'right') {
-      head.position.set(1.55, 1.52, -1.45);
-      dragYaw = Math.PI / 2; dragPitch = -0.22;
+    if (preset === 'bench') {
+      head.position.set(0, 1.44, 0.14);
+      look.yaw = 0;
+      look.pitch = -0.36;
     } else if (preset === 'closeup') {
-      head.position.set(0, 1.38, -0.58);
-      dragYaw = 0; dragPitch = -0.32;
+      head.position.set(0, 1.24, -0.08);
+      look.yaw = 0;
+      look.pitch = -0.28;
+    } else if (preset === 'side') {
+      head.position.set(0.55, 1.42, 0.05);
+      look.yaw = 0.65;
+      look.pitch = -0.32;
     }
   }
 
-  addEventListener('deviceorientation', e => {
-    if (e.alpha == null) return;
-    Object.assign(orient, { alpha: e.alpha, beta: e.beta, gamma: e.gamma });
-    state.sensor = true;
-  });
-
-  // Real-life walking step detector + linear acceleration impulses via phone accelerometer
-  addEventListener('devicemotion', e => {
-    if (!state.realWalk) return;
-    const accG = e.accelerationIncludingGravity;
-    if (!accG || accG.x == null) return;
-    const mag = Math.hypot(accG.x, accG.y, accG.z);
-    const delta = Math.abs(mag - lastAccelMag);
-    lastAccelMag = mag;
-
-    const now = performance.now();
-    // Footstep vertical bounce signature (~1.6 to 6.5 m/s^2 spike) moves user forward in looked direction
-    if (delta > 1.75 && delta < 8.5 && now - lastStepTime > 320) {
-      lastStepTime = now;
-      stepMomentum = Math.min(1.6, stepMomentum + 0.55);
-    }
-  });
-
-  const el = renderer.domElement;
-  const ndc = e => new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
-  let touch = null, claimed = null;
-  el.addEventListener('pointerdown', e => {
-    // If user is in VR mode and browser exited fullscreen, re-lock fullscreen on tap
-    if (state.stereo && !document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-    }
-    if (claimed != null || drag) return;
-    if (!state.gazeOn && touch?.down(ndc(e))) {
-      claimed = e.pointerId;
-      el.setPointerCapture?.(e.pointerId);
-      return;
-    }
-    drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
-  });
-  addEventListener('pointercancel', e => { if (e.pointerId === claimed) { claimed = null; touch.up(true); } drag = null; });
-  addEventListener('pointerup', e => {
-    if (e.pointerId === claimed) { claimed = null; touch.up(false); return; }
-    if (drag && !state.gazeOn && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 10) tap(e);
-    drag = null;
-  });
-  addEventListener('pointermove', e => {
-    if (e.pointerId === claimed) { touch.move(ndc(e)); return; }
-    if (!drag) return;
-    dragYaw += (e.clientX - drag.x) * 0.0045;
-    dragPitch = THREE.MathUtils.clamp(dragPitch + (e.clientY - drag.y) * 0.0045, -1.25, 1.15);
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-  });
-
-  const aim = new THREE.Quaternion();
-  const moveVec = new THREE.Vector3();
-  const rightVec = new THREE.Vector3();
-  const headEuler = new THREE.Euler();
-
-  function updateHead(dt = 0.016) {
-    if (keys.has('KeyQ') || keys.has('ArrowLeft')) dragYaw += 1.4 * dt;
-    if (keys.has('KeyE') || keys.has('ArrowRight')) dragYaw -= 1.4 * dt;
-
-    if (state.steady != null) {
-      head.quaternion.setFromEuler(euler.set(state.steady, 0, 0, 'YXZ'));
-    } else if (!state.sensor) {
-      head.quaternion.setFromEuler(euler.set(dragPitch, dragYaw, 0, 'YXZ'));
+  function updateHead(dt) {
+    if (hasGyro) {
+      if (gyroYawOffset === null) gyroYawOffset = rawAlpha;
+      const screenAngle = THREE.MathUtils.degToRad(screen.orientation?.angle || window.orientation || 0);
+      euler.set(rawBeta, rawAlpha - gyroYawOffset, -rawGamma, 'YXZ');
+      gyroQuat.setFromEuler(euler);
+      gyroQuat.multiply(q1);
+      gyroQuat.multiply(q0.setFromAxisAngle(zee, -screenAngle));
+      head.quaternion.slerp(gyroQuat, 0.35);
     } else {
-      const r = THREE.MathUtils.degToRad;
-      const angle = screen.orientation?.angle ?? window.orientation ?? 0;
-      qDev.setFromEuler(euler.set(r(orient.beta), r(orient.alpha), -r(orient.gamma), 'YXZ'));
-      qDev.multiply(q1).multiply(qScreen.setFromAxisAngle(Z, -r(angle)));
-      const snap = needCenter;
-      if (needCenter) {
-        const f = new THREE.Vector3(0, 0, -1).applyQuaternion(qDev);
-        yawOffset = -Math.atan2(-f.x, -f.z);
-        needCenter = false;
-      }
-      aim.setFromAxisAngle(Y, yawOffset).multiply(qDev);
-      head.quaternion.slerp(aim, snap ? 1 : Math.min(1, 0.38 + head.quaternion.angleTo(aim) * 12));
+      head.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
     }
 
-    // Calculate forward horizontal gaze direction
-    const speed = 1.65 * dt;
-    head.getWorldDirection(moveVec);
-    moveVec.y = 0;
-    if (moveVec.lengthSq() < 1e-5) moveVec.set(0, 0, -1);
-    moveVec.normalize();
-    rightVec.crossVectors(moveVec, Y).normalize();
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(head.quaternion);
+    fwd.y = 0;
+    if (fwd.lengthSq() > 1e-6) fwd.normalize();
+    else fwd.set(0, 0, -1);
 
-    let fwd = moveInput.forward;
-    let str = moveInput.right;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
-    if (keys.has('KeyA')) str -= 1;
-    if (keys.has('KeyD')) str += 1;
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    stepMomentum = Math.max(0, stepMomentum - dt * 1.45);
 
-    // Real-life physical step momentum + subtle forward/backward lean locomotion in VR
-    if (state.sensor && state.realWalk) {
-      if (stepMomentum > 0.01) {
-        fwd += stepMomentum;
-        stepMomentum = Math.max(0, stepMomentum - dt * 1.9);
-      }
-      headEuler.setFromQuaternion(head.quaternion, 'YXZ');
-      if (neutralPitch === null) neutralPitch = headEuler.x;
-      // Leaning forward > 16 deg walks closer to the table; leaning back > 18 deg steps back
-      const leanDelta = headEuler.x - neutralPitch;
-      if (leanDelta < -0.28) fwd += Math.min(1.0, (-leanDelta - 0.28) * 1.6);
-      else if (leanDelta > 0.32) fwd -= Math.min(0.85, (leanDelta - 0.32) * 1.5);
+    let moveF = moveInput.forward + stepMomentum;
+    let moveR = moveInput.right;
+    if (keys['KeyW'] || keys['ArrowUp']) moveF += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) moveF -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) moveR += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) moveR -= 1;
+
+    const speed = 1.15;
+    head.position.addScaledVector(fwd, moveF * speed * dt);
+    head.position.addScaledVector(right, moveR * speed * dt);
+
+    head.position.x = THREE.MathUtils.clamp(head.position.x, -1.6, 1.6);
+    head.position.z = THREE.MathUtils.clamp(head.position.z, -0.25, 1.8);
+  }
+
+  function updateGaze() {}
+
+  function tickFPS() {
+    fpsFrames++;
+    const now = performance.now();
+    if (now - fpsLastTime >= 400) {
+      const fps = Math.round((fpsFrames * 1000) / (now - fpsLastTime));
+      fpsBadge.textContent = `FPS: ${fps}`;
+      fpsBadge.style.color = fps >= 45 ? '#34d399' : fps >= 28 ? '#fbbf24' : '#f87171';
+      fpsFrames = 0;
+      fpsLastTime = now;
     }
-
-    if (fwd !== 0) head.position.addScaledVector(moveVec, fwd * speed);
-    if (str !== 0) head.position.addScaledVector(rightVec, str * speed);
-    clampPerimeter();
-  }
-
-  function recenter() {
-    needCenter = true;
-    neutralPitch = null;
-    stepMomentum = 0;
-    setCameraPreset('front');
-  }
-
-  function adjustConvergence(delta) {
-    stereoCal.convergence = THREE.MathUtils.clamp(stereoCal.convergence + delta, -0.25, 0.25);
-    lens.uniforms.shift.value = stereoCal.convergence;
-    saveCal();
-  }
-
-  function adjustIPD(delta) {
-    stereoCal.ipd = THREE.MathUtils.clamp(stereoCal.ipd + delta, 0.045, 0.080);
-    saveCal();
-  }
-
-  // ---- Gaze reticle --------------------------------------------------------
-  const reticle = new THREE.Group();
-  const top = { depthTest: false, depthWrite: false, transparent: true };
-  const ring = (a, b, color, len = Math.PI * 2) => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 40, 1, Math.PI / 2, len), new THREE.MeshBasicMaterial({ color, ...top }));
-    m.renderOrder = 999;
-    reticle.add(m);
-    return m;
-  };
-  ring(0.004, 0.008, 0xffffff);
-  ring(0.017, 0.020, 0x000000);
-  const progress = ring(0.020, 0.032, 0x38bdf8, 0.001);
-  progress.visible = false;
-  const arcs = Array.from({ length: 41 }, (_, i) => new THREE.RingGeometry(0.020, 0.032, 40, 1, Math.PI / 2, -Math.PI * 2 * Math.max(i, 0.01) / 40));
-  head.add(reticle);
-
-  const ray = new THREE.Raycaster();
-  const gaze = { target: null, time: 0, locked: null, grace: 0.8 };
-  const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-  function selectables() {
-    const list = [];
-    scene.traverse(o => { if (o.userData.onSelect && shown(o) && !o.userData.disabled) list.push(o); });
-    return list;
-  }
-  let onTapMiss = null;
-  function tap(e) {
-    head.updateMatrixWorld();
-    ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, head);
-    const hit = ray.intersectObjects(selectables(), false)[0];
-    if (hit) hit.object.userData.onSelect();
-    else onTapMiss?.();
-  }
-  function updateGaze(dt) {
-    head.updateMatrixWorld();
-    reticle.visible = state.gazeOn;
-    if (!state.gazeOn) { gaze.target = null; gaze.time = 0; return; }
-    ray.setFromCamera({ x: 0, y: 0 }, head);
-    const list = selectables();
-    const hit = ray.intersectObjects(list, false)[0];
-    const obj = hit?.object ?? null;
-    const dist = hit ? Math.max(0.3, hit.distance - 0.05) : 2;
-    reticle.position.z = -dist;
-    reticle.scale.setScalar(dist);
-    if (gaze.locked && obj !== gaze.locked) gaze.locked = null;
-    if (obj !== gaze.target) { gaze.target = obj; gaze.time = 0; }
-    gaze.grace = Math.max(0, gaze.grace - dt);
-    if (obj && obj !== gaze.locked && !gaze.grace) gaze.time += dt;
-    else gaze.time = 0;
-    const p = Math.min(1, gaze.time / DWELL);
-    progress.visible = p > 0;
-    if (p > 0) progress.geometry = arcs[Math.round(p * 40)];
-    if (obj) obj.scale.setScalar(1 + 0.05 * Math.min(1, p * 4));
-    for (const o of list) if (o !== obj) o.scale.setScalar(1);
-    if (p >= 1) { gaze.locked = obj; gaze.time = 0; obj.userData.onSelect(); }
   }
 
   function render() {
-    const w = innerWidth, h = innerHeight;
-    head.aspect = w / h;
-    head.updateProjectionMatrix();
-    head.updateMatrixWorld();
+    tickFPS();
+
     if (!state.stereo) {
-      renderer.setRenderTarget(null);
-      renderer.setViewport(0, 0, w, h);
-      renderer.setScissorTest(false);
-      head.fov = viewFov();
+      head.aspect = innerWidth / innerHeight;
       head.updateProjectionMatrix();
+      renderer.setRenderTarget(null);
+      renderer.setViewport(0, 0, innerWidth, innerHeight);
+      renderer.setScissorTest(false);
       renderer.render(scene, head);
       return;
     }
-    const s = renderer.getDrawingBufferSize(new THREE.Vector2()), half = Math.floor(s.x / 2);
-    const dest = state.lensOn ? target : null;
-    eyes.forEach((cam, i) => {
-      cam.fov = viewFov();
-      cam.aspect = half / s.y;
-      cam.near = 0.08;
-      cam.far = 45;
-      cam.updateProjectionMatrix();
-      cam.position.set((i ? 1 : -1) * (stereoCal.ipd / 2), 0, 0).applyQuaternion(head.quaternion).add(head.position);
-      cam.quaternion.copy(head.quaternion);
-      if (dest) {
-        dest.viewport.set(i * half, 0, half, s.y);
-        dest.scissor.set(i * half, 0, half, s.y);
-        dest.scissorTest = true;
-        renderer.setRenderTarget(dest);
-      } else {
-        const pr = renderer.getPixelRatio();
-        renderer.setRenderTarget(null);
-        renderer.setScissorTest(true);
-        renderer.setViewport(i * half / pr, 0, half / pr, h);
-        renderer.setScissor(i * half / pr, 0, half / pr, h);
-      }
-      renderer.render(scene, cam);
-    });
-    if (dest) {
-      renderer.setRenderTarget(null);
-      renderer.setScissorTest(false);
-      renderer.setViewport(0, 0, w, h);
-      lens.uniforms.aspect.value = half / s.y;
-      renderer.render(quadScene, quadCam);
-    }
+
+    head.updateMatrixWorld();
+    const halfIpd = stereoCal.ipd * 0.5;
+    leftEye.position.set(-halfIpd, 0, 0).applyMatrix4(head.matrixWorld);
+    rightEye.position.set(halfIpd, 0, 0).applyMatrix4(head.matrixWorld);
+    leftEye.quaternion.copy(head.quaternion);
+    rightEye.quaternion.copy(head.quaternion);
+
+    const eyeAspect = (innerWidth * 0.5) / innerHeight;
+    leftEye.aspect = eyeAspect;
+    rightEye.aspect = eyeAspect;
+    leftEye.updateProjectionMatrix();
+    rightEye.updateProjectionMatrix();
+
+    renderer.setScissorTest(false);
+    renderer.setRenderTarget(rtLeft);
+    renderer.clear();
+    renderer.render(scene, leftEye);
+
+    renderer.setRenderTarget(rtRight);
+    renderer.clear();
+    renderer.render(scene, rightEye);
+
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(true);
+
+    const halfW = Math.floor(innerWidth * 0.5);
+
+    renderer.setViewport(0, 0, halfW, innerHeight);
+    renderer.setScissor(0, 0, halfW, innerHeight);
+    barrelMat.uniforms.tDiffuse.value = rtLeft.texture;
+    barrelMat.uniforms.eyeOffset.value.set(-stereoCal.convergence, 0);
+    renderer.render(postScene, postCam);
+
+    renderer.setViewport(halfW, 0, innerWidth - halfW, innerHeight);
+    renderer.setScissor(halfW, 0, innerWidth - halfW, innerHeight);
+    barrelMat.uniforms.tDiffuse.value = rtRight.texture;
+    barrelMat.uniforms.eyeOffset.value.set(stereoCal.convergence, 0);
+    renderer.render(postScene, postCam);
+
+    renderer.setScissorTest(false);
   }
 
+  window.addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    resizeTargets();
+  });
+
   return {
-    renderer, scene, head, state, gaze, moveInput, stereoCal,
-    updateHead, updateGaze, render, recenter, selectables, viewFov,
-    adjustConvergence, adjustIPD,
-    set onTapMiss(fn) { onTapMiss = fn; },
-    set touch(handler) { touch = handler; },
+    renderer,
+    scene,
+    head,
+    state,
+    stereoCal,
+    moveInput,
+    adjustConvergence,
+    recenter,
     setCameraPreset,
-    setLook(yaw, pitch) { dragYaw = yaw; dragPitch = pitch; }
+    updateHead,
+    updateGaze,
+    render,
   };
 }

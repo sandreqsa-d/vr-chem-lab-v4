@@ -1,219 +1,168 @@
-// Anti-flicker enclosed 3D Analytical Chemistry Laboratory environment.
+// js/room.js — Dark Atmospheric Chemistry Laboratory Environment
 import * as THREE from '../vendor/three.module.min.js';
-import { panel, place } from './ui.js';
 
-function makeGridTexture(bg, line, cells, stripeY = -1, stripeColor = '#1d63dc') {
+function makePeriodicTableTexture() {
   const c = document.createElement('canvas');
-  c.width = 512;
+  c.width = 1024;
   c.height = 512;
-  const g = c.getContext('2d');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, 512, 512);
-  g.strokeStyle = line;
-  g.lineWidth = 2;
-  const step = 512 / cells;
-  for (let i = 0; i <= cells; i++) {
-    const p = i * step;
-    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 512); g.stroke();
-    g.beginPath(); g.moveTo(0, p); g.lineTo(512, p); g.stroke();
-  }
-  if (stripeY >= 0) {
-    g.fillStyle = stripeColor;
-    g.fillRect(0, stripeY, 512, 14);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
-}
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, 1024, 512);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 1008, 496);
 
-function makeWindowTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 384;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 384);
-  grad.addColorStop(0, '#60a5fa');
-  grad.addColorStop(1, '#dbeafe');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 512, 384);
-  g.fillStyle = 'rgba(255,255,255,0.88)';
-  for (const [cx, cy, r] of [[135, 130, 42], [172, 138, 34], [350, 175, 38], [385, 182, 30]]) {
-    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
-  }
-  g.strokeStyle = '#e2e8f0';
-  g.lineWidth = 14;
-  g.strokeRect(7, 7, 498, 370);
-  g.beginPath(); g.moveTo(256, 0); g.lineTo(256, 384); g.stroke();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '700 28px system-ui, sans-serif';
+  ctx.fillText('პერიოდული სისტემა • PERIODIC TABLE OF ELEMENTS', 36, 48);
 
-function makeFumeHoodSign() {
-  const c = document.createElement('canvas');
-  c.width = 320; c.height = 64;
-  const g = c.getContext('2d');
-  g.fillStyle = '#1d63dc';
-  g.beginPath(); g.roundRect(4, 4, 312, 56, 12); g.fill();
-  g.fillStyle = '#ffffff';
-  g.font = '800 28px system-ui,sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('FUME HOOD', 160, 33);
+  const cols = 18;
+  const rows = 7;
+  const cw = 48;
+  const ch = 48;
+  const startX = 48;
+  const startY = 82;
+  const palette = ['#0284c7', '#0d9488', '#7c3aed', '#d97706', '#e11d48', '#2563eb'];
+
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      if (r === 0 && col > 0 && col < 17) continue;
+      if ((r === 1 || r === 2) && col > 1 && col < 12) continue;
+      const x = startX + col * (cw + 4);
+      const y = startY + r * (ch + 4);
+      ctx.fillStyle = palette[(r + col) % palette.length];
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(x, y, cw, ch);
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, cw, ch);
+    }
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 export function buildRoom(scene) {
-  scene.background = new THREE.Color('#cfd8e3');
-  scene.fog = new THREE.Fog('#cfd8e3', 10, 22);
-
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b9bb0, 1.4);
-  scene.add(hemi);
-
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
-  keyLight.position.set(2.5, 4.5, 2.8);
-  scene.add(keyLight);
-
-  const fillLight = new THREE.PointLight(0xe0f2fe, 0.65, 10);
-  fillLight.position.set(-2.2, 2.8, -0.5);
-  scene.add(fillLight);
-
   const room = new THREE.Group();
+  room.visible = false;
   scene.add(room);
 
-  // Floor
-  const floorTex = makeGridTexture('#cbd5e1', '#94a3b8', 8);
-  floorTex.repeat.set(6, 6);
+  // Dark ambient + focused overhead lab spotlights
+  const hemi = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 0.55);
+  room.add(hemi);
+
+  const benchSpot = new THREE.PointLight(0xf8fafc, 2.4, 4.5, 1.3);
+  benchSpot.position.set(0, 2.25, -0.45);
+  room.add(benchSpot);
+
+  const cyanRimLight = new THREE.PointLight(0x38bdf8, 0.9, 5.0);
+  cyanRimLight.position.set(-1.8, 1.9, -1.6);
+  room.add(cyanRimLight);
+
+  const emeraldRimLight = new THREE.PointLight(0x10b981, 0.75, 5.0);
+  emeraldRimLight.position.set(1.8, 1.9, -1.6);
+  room.add(emeraldRimLight);
+
+  // Dark tiled laboratory floor
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(11, 11),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.45, metalness: 0.05 })
+    new THREE.PlaneGeometry(9, 9),
+    new THREE.MeshStandardMaterial({ color: 0x0b101b, roughness: 0.55, metalness: 0.15 })
   );
   floor.rotation.x = -Math.PI / 2;
   room.add(floor);
 
-  // Ceiling + recessed LED lights (well separated in Y so no z-fighting)
+  // Subtle floor grid
+  const grid = new THREE.GridHelper(9, 18, 0x1e293b, 0x111827);
+  grid.position.y = 0.002;
+  room.add(grid);
+
+  // Dark slate laboratory walls
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, side: THREE.DoubleSide });
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.8), wallMat);
+  backWall.position.set(0, 1.9, -2.3);
+  room.add(backWall);
+
+  const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.8), wallMat);
+  leftWall.rotation.y = Math.PI / 2;
+  leftWall.position.set(-3.4, 1.9, 0);
+  room.add(leftWall);
+
+  const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.8), wallMat);
+  rightWall.rotation.y = -Math.PI / 2;
+  rightWall.position.set(3.4, 1.9, 0);
+  room.add(rightWall);
+
+  // Dark ceiling with overhead suspended lamp fixture
   const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(11, 11),
-    new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.85 })
+    new THREE.PlaneGeometry(9, 9),
+    new THREE.MeshStandardMaterial({ color: 0x070b14, roughness: 0.9, side: THREE.DoubleSide })
   );
   ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.y = 3.55;
+  ceiling.position.y = 3.2;
   room.add(ceiling);
 
-  for (const lx of [-2.6, 0, 2.6]) {
-    const panelLight = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 0.04, 0.75),
-      new THREE.MeshBasicMaterial({ color: '#ffffff' })
+  // Suspended Lab Task Lamp over the workbench
+  const lampHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 0.04, 0.18),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.7 })
+  );
+  lampHousing.position.set(0, 2.32, -0.48);
+  room.add(lampHousing);
+
+  const lampTube = new THREE.Mesh(
+    new THREE.BoxGeometry(1.02, 0.015, 0.10),
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+  );
+  lampTube.position.set(0, 2.295, -0.48);
+  room.add(lampTube);
+
+  for (const rx of [-0.42, 0.42]) {
+    const rod = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.008, 0.9, 8),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
     );
-    panelLight.position.set(lx, 3.49, -1.6);
-    room.add(panelLight);
+    rod.position.set(rx, 2.77, -0.48);
+    room.add(rod);
   }
 
-  // Walls (using PlaneGeometry inset slightly at corners so corner boxes never overlap/flicker)
-  const wallTileTex = makeGridTexture('#f1f5f9', '#cbd5e1', 12, 0, '#1d63dc');
-  wallTileTex.repeat.set(5, 1);
-  const lowerWallMat = new THREE.MeshStandardMaterial({ map: wallTileTex, roughness: 0.35 });
-  const upperWallMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.75 });
+  // Periodic Table Poster on Back Wall
+  const poster = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.65, 0.82),
+    new THREE.MeshBasicMaterial({ map: makePeriodicTableTexture() })
+  );
+  poster.position.set(0, 1.85, -2.28);
+  room.add(poster);
 
-  function addWall(w, x, z, rotY) {
-    const g = new THREE.Group();
-    const low = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.75), lowerWallMat);
-    low.position.y = 0.875;
-    const high = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.8), upperWallMat);
-    high.position.y = 2.65;
-    g.add(low, high);
-    g.position.set(x, 0, z);
-    g.rotation.y = rotY;
-    room.add(g);
-  }
-  addWall(9.6, 0, -4.4, 0);
-  addWall(9.2, -4.8, 0.2, Math.PI / 2);
-  addWall(9.2, 4.8, 0.2, -Math.PI / 2);
-  addWall(9.6, 0, 4.8, Math.PI);
+  // Background Chemical Storage Shelves with Glowing Reagent Bottles
+  const shelfMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+  const bottleColors = [0x38bdf8, 0x10b981, 0xf59e0b, 0xf43f5e, 0xa855f7];
 
-  // Back-left Fume Hood (clear Z offsets between body, sash, and sign)
-  const hood = new THREE.Group();
-  const hoodBody = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 2.65, 0.85),
-    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 })
-  );
-  hoodBody.position.y = 1.325;
-  const hoodSash = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.5, 1.05),
-    new THREE.MeshBasicMaterial({ color: '#bae6fd', transparent: true, opacity: 0.55 })
-  );
-  hoodSash.position.set(0, 1.62, 0.44);
-  const hoodCounter = new THREE.Mesh(
-    new THREE.BoxGeometry(1.82, 0.07, 0.92),
-    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.3 })
-  );
-  hoodCounter.position.set(0, 1.02, 0.04);
-  const hoodSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.62, 0.13),
-    new THREE.MeshBasicMaterial({ map: makeFumeHoodSign() })
-  );
-  hoodSign.position.set(0, 2.42, 0.45);
-  hood.add(hoodBody, hoodSash, hoodCounter, hoodSign);
-  hood.position.set(-2.35, 0, -3.9);
-  room.add(hood);
+  for (const sx of [-1.75, 1.75]) {
+    for (const sy of [1.15, 1.55, 1.95]) {
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.025, 0.28), shelfMat);
+      shelf.position.set(sx, sy, -2.14);
+      room.add(shelf);
 
-  // Center-back shelves with reagent vials
-  const shelfMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.4, metalness: 0.3 });
-  const vialColors = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
-  for (const sy of [2.05, 2.55]) {
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.04, 0.24), shelfMat);
-    shelf.position.set(-0.25, sy, -4.22);
-    room.add(shelf);
-    for (let i = 0; i < 14; i++) {
-      const vx = -1.2 + i * 0.145;
-      const vial = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.032, 0.032, 0.19, 10),
-        new THREE.MeshStandardMaterial({ color: vialColors[(i + (sy > 2.2 ? 3 : 0)) % vialColors.length], roughness: 0.25 })
-      );
-      vial.position.set(vx, sy + 0.115, -4.2);
-      room.add(vial);
+      for (let b = 0; b < 4; b++) {
+        const col = bottleColors[(b + Math.round(sy * 10)) % bottleColors.length];
+        const bottle = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.035, 0.13, 14),
+          new THREE.MeshPhysicalMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: 0.25,
+            transparent: true,
+            opacity: 0.72,
+            roughness: 0.15,
+          })
+        );
+        bottle.position.set(sx - 0.36 + b * 0.24, sy + 0.078, -2.12);
+        room.add(bottle);
+      }
     }
   }
-
-  // Back-right daylight window (offset 0.04m in front of wall so zero z-fighting)
-  const win = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 1.35),
-    new THREE.MeshBasicMaterial({ map: makeWindowTexture() })
-  );
-  win.position.set(2.15, 2.25, -4.35);
-  room.add(win);
-
-  // Left & Right side counters
-  const sideCounterMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.5 });
-  const topMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35 });
-  const leftCabinet = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.92, 2.6), sideCounterMat);
-  leftCabinet.position.set(-4.35, 0.46, -1.6);
-  const leftTop = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 2.66), topMat);
-  leftTop.position.set(-4.35, 0.95, -1.6);
-  const sinkBasin = new THREE.Mesh(
-    new THREE.BoxGeometry(0.55, 0.02, 0.85),
-    new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7, roughness: 0.25 })
-  );
-  sinkBasin.position.set(-4.3, 0.995, -1.5);
-  const faucetNeck = new THREE.Mesh(
-    new THREE.TorusGeometry(0.11, 0.016, 8, 16, Math.PI),
-    new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.2 })
-  );
-  faucetNeck.position.set(-4.55, 1.18, -1.5);
-  faucetNeck.rotation.y = Math.PI / 2;
-  room.add(leftCabinet, leftTop, sinkBasin, faucetNeck);
-
-  const rightCabinet = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.92, 2.8), sideCounterMat);
-  rightCabinet.position.set(4.35, 0.46, -1.4);
-  const rightTop = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 2.86), topMat);
-  rightTop.position.set(4.35, 0.95, -1.4);
-  room.add(rightCabinet, rightTop);
-
-  const sign = panel(2.2, 0.3, '#38bdf8');
-  sign.userData.set('CLASS 10 CHEMISTRY LAB');
-  place(sign, 0, 3.18, -4.32, room);
 
   return room;
 }
