@@ -1,8 +1,7 @@
-// Zero-flicker WebGL renderer, stereo support, gyro + touch look, and perimeter movement (PC + Mobile).
+// js/vr.js — 6-DOF Step/Lean Real-World Movement, Calibrated Stereo Fusion & Zero-Flicker Renderer
 import * as THREE from '../vendor/three.module.min.js';
 
 export const DWELL = 1.5;
-const IPD = 0.064;
 
 export function createVR() {
   const renderer = new THREE.WebGLRenderer({
@@ -10,7 +9,6 @@ export function createVR() {
     powerPreference: 'high-performance',
     stencil: false
   });
-  // Fixed pixel ratio prevents periodic buffer resets that cause room flickering
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = false;
   document.body.prepend(renderer.domElement);
@@ -21,18 +19,39 @@ export function createVR() {
   scene.add(head);
   const eyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
 
+  // Stereo calibration parameters (persisted in localStorage so your headset stays tuned)
+  const savedCal = (() => {
+    try { return JSON.parse(localStorage.getItem('chemlab_vr_cal') || '{}'); } catch { return {}; }
+  })();
+  const stereoCal = {
+    ipd: savedCal.ipd ?? 0.062,          // virtual eye separation (meters)
+    convergence: savedCal.convergence ?? 0.045, // horizontal UV shift so left/right images fuse cleanly
+    distortion: savedCal.distortion ?? 0.08     // gentle barrel distortion (0 = flat lenses)
+  };
+  function saveCal() {
+    try { localStorage.setItem('chemlab_vr_cal', JSON.stringify(stereoCal)); } catch {}
+  }
+
   const target = new THREE.WebGLRenderTarget(4, 4);
   target.texture.colorSpace = THREE.SRGBColorSpace;
   const lens = new THREE.ShaderMaterial({
-    uniforms: { map: { value: target.texture }, aspect: { value: 1 }, k1: { value: 0.22 }, k2: { value: 0.12 } },
+    uniforms: {
+      map: { value: target.texture },
+      aspect: { value: 1 },
+      k1: { value: stereoCal.distortion },
+      k2: { value: stereoCal.distortion * 0.4 },
+      shift: { value: stereoCal.convergence }
+    },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
-    fragmentShader: `uniform sampler2D map; uniform float aspect,k1,k2; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D map; uniform float aspect,k1,k2,shift; varying vec2 vUv;
       void main(){
         float eye = step(0.5, vUv.x);
+        float dir = eye < 0.5 ? 1.0 : -1.0;
         vec2 p = vec2(vUv.x*2.0-eye, vUv.y)*2.0-1.0;
+        p.x += dir * shift;
         vec2 q = vec2(p.x*aspect, p.y);
         float r2 = dot(q,q);
-        vec2 s = p*(1.0+k1*r2+k2*r2*r2)/(1.0+k1*0.5);
+        vec2 s = p*(1.0+k1*r2+k2*r2*r2)/(1.0+k1*0.35);
         if (max(abs(s.x),abs(s.y))>1.0) { gl_FragColor=vec4(0.,0.,0.,1.); return; }
         s = s*0.5+0.5;
         gl_FragColor = texture2D(map, vec2((s.x+eye)*0.5, s.y));
@@ -44,10 +63,19 @@ export function createVR() {
   const quadScene = new THREE.Scene(), quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lens));
 
-  const state = { stereo: false, lensOn: true, sensor: false, ar: false, gazeOn: false, steady: null, backdrop: false };
+  const state = {
+    stereo: false,
+    lensOn: true,
+    sensor: false,
+    ar: false,
+    gazeOn: false,
+    steady: null,
+    backdrop: false,
+    realWalk: true // enables physical step + body-lean movement in real life
+  };
 
   function viewFov() {
-    if (state.stereo) return state.lensOn ? 88 : 78;
+    if (state.stereo) return 82;
     return innerWidth < innerHeight ? 76 : 62;
   }
 
@@ -59,13 +87,18 @@ export function createVR() {
   addEventListener('resize', resize);
   resize();
 
-  // ---- Head tracking + PC Keyboard + Mobile Touch Walk Pad -----------------
+  // ---- Orientation + Real-Life Step/Lean 3D Movement ----------------------
   const orient = { alpha: 0, beta: 0, gamma: 0 };
   const euler = new THREE.Euler(), q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
   const qScreen = new THREE.Quaternion(), qDev = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
   let yawOffset = 0, needCenter = true, dragYaw = 0, dragPitch = -0.18, drag = null;
+  let neutralPitch = null;
+  let stepMomentum = 0;
+  let lastAccelMag = 9.8;
+  let lastStepTime = 0;
+
   const keys = new Set();
-  const moveInput = { forward: 0, right: 0 }; // set by mobile D-pad buttons
+  const moveInput = { forward: 0, right: 0 };
 
   addEventListener('keydown', e => {
     if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
@@ -88,6 +121,8 @@ export function createVR() {
 
   function setCameraPreset(preset) {
     needCenter = true;
+    neutralPitch = null;
+    stepMomentum = 0;
     if (preset === 'front') {
       head.position.set(0, 1.58, 0.35);
       dragYaw = 0; dragPitch = -0.18;
@@ -109,10 +144,31 @@ export function createVR() {
     state.sensor = true;
   });
 
+  // Real-life walking step detector + linear acceleration impulses via phone accelerometer
+  addEventListener('devicemotion', e => {
+    if (!state.realWalk) return;
+    const accG = e.accelerationIncludingGravity;
+    if (!accG || accG.x == null) return;
+    const mag = Math.hypot(accG.x, accG.y, accG.z);
+    const delta = Math.abs(mag - lastAccelMag);
+    lastAccelMag = mag;
+
+    const now = performance.now();
+    // Footstep vertical bounce signature (~1.6 to 6.5 m/s^2 spike) moves user forward in looked direction
+    if (delta > 1.75 && delta < 8.5 && now - lastStepTime > 320) {
+      lastStepTime = now;
+      stepMomentum = Math.min(1.6, stepMomentum + 0.55);
+    }
+  });
+
   const el = renderer.domElement;
   const ndc = e => new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
   let touch = null, claimed = null;
   el.addEventListener('pointerdown', e => {
+    // If user is in VR mode and browser exited fullscreen, re-lock fullscreen on tap
+    if (state.stereo && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+    }
     if (claimed != null || drag) return;
     if (!state.gazeOn && touch?.down(ndc(e))) {
       claimed = e.pointerId;
@@ -139,9 +195,9 @@ export function createVR() {
   const aim = new THREE.Quaternion();
   const moveVec = new THREE.Vector3();
   const rightVec = new THREE.Vector3();
+  const headEuler = new THREE.Euler();
 
   function updateHead(dt = 0.016) {
-    // 1. Update rotation first (gyro on phone OR mouse drag / Q-E on PC)
     if (keys.has('KeyQ') || keys.has('ArrowLeft')) dragYaw += 1.4 * dt;
     if (keys.has('KeyE') || keys.has('ArrowRight')) dragYaw -= 1.4 * dt;
 
@@ -161,10 +217,10 @@ export function createVR() {
         needCenter = false;
       }
       aim.setFromAxisAngle(Y, yawOffset).multiply(qDev);
-      head.quaternion.slerp(aim, snap ? 1 : Math.min(1, 0.35 + head.quaternion.angleTo(aim) * 12));
+      head.quaternion.slerp(aim, snap ? 1 : Math.min(1, 0.38 + head.quaternion.angleTo(aim) * 12));
     }
 
-    // 2. Walk in the direction you are currently looking (works with phone gyro + touch D-pad & PC WASD)
+    // Calculate forward horizontal gaze direction
     const speed = 1.65 * dt;
     head.getWorldDirection(moveVec);
     moveVec.y = 0;
@@ -179,6 +235,20 @@ export function createVR() {
     if (keys.has('KeyA')) str -= 1;
     if (keys.has('KeyD')) str += 1;
 
+    // Real-life physical step momentum + subtle forward/backward lean locomotion in VR
+    if (state.sensor && state.realWalk) {
+      if (stepMomentum > 0.01) {
+        fwd += stepMomentum;
+        stepMomentum = Math.max(0, stepMomentum - dt * 1.9);
+      }
+      headEuler.setFromQuaternion(head.quaternion, 'YXZ');
+      if (neutralPitch === null) neutralPitch = headEuler.x;
+      // Leaning forward > 16 deg walks closer to the table; leaning back > 18 deg steps back
+      const leanDelta = headEuler.x - neutralPitch;
+      if (leanDelta < -0.28) fwd += Math.min(1.0, (-leanDelta - 0.28) * 1.6);
+      else if (leanDelta > 0.32) fwd -= Math.min(0.85, (leanDelta - 0.32) * 1.5);
+    }
+
     if (fwd !== 0) head.position.addScaledVector(moveVec, fwd * speed);
     if (str !== 0) head.position.addScaledVector(rightVec, str * speed);
     clampPerimeter();
@@ -186,7 +256,20 @@ export function createVR() {
 
   function recenter() {
     needCenter = true;
+    neutralPitch = null;
+    stepMomentum = 0;
     setCameraPreset('front');
+  }
+
+  function adjustConvergence(delta) {
+    stereoCal.convergence = THREE.MathUtils.clamp(stereoCal.convergence + delta, -0.25, 0.25);
+    lens.uniforms.shift.value = stereoCal.convergence;
+    saveCal();
+  }
+
+  function adjustIPD(delta) {
+    stereoCal.ipd = THREE.MathUtils.clamp(stereoCal.ipd + delta, 0.045, 0.080);
+    saveCal();
   }
 
   // ---- Gaze reticle --------------------------------------------------------
@@ -267,7 +350,7 @@ export function createVR() {
       cam.near = 0.08;
       cam.far = 45;
       cam.updateProjectionMatrix();
-      cam.position.set((i ? 1 : -1) * (IPD / 2), 0, 0).applyQuaternion(head.quaternion).add(head.position);
+      cam.position.set((i ? 1 : -1) * (stereoCal.ipd / 2), 0, 0).applyQuaternion(head.quaternion).add(head.position);
       cam.quaternion.copy(head.quaternion);
       if (dest) {
         dest.viewport.set(i * half, 0, half, s.y);
@@ -293,7 +376,9 @@ export function createVR() {
   }
 
   return {
-    renderer, scene, head, state, gaze, moveInput, updateHead, updateGaze, render, recenter, selectables, viewFov,
+    renderer, scene, head, state, gaze, moveInput, stereoCal,
+    updateHead, updateGaze, render, recenter, selectables, viewFov,
+    adjustConvergence, adjustIPD,
     set onTapMiss(fn) { onTapMiss = fn; },
     set touch(handler) { touch = handler; },
     setCameraPreset,
