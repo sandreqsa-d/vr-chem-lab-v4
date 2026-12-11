@@ -25,6 +25,25 @@ try {
     };
   });
 
+  // Wire up mobile/touch perimeter walk D-pad
+  document.querySelectorAll("[data-move]").forEach((btn) => {
+    const dir = btn.dataset.move;
+    const setDir = (active) => {
+      const val = active ? 1 : 0;
+      if (dir === "fwd") vr.moveInput.forward = val;
+      if (dir === "back") vr.moveInput.forward = -val;
+      if (dir === "left") vr.moveInput.right = -val;
+      if (dir === "right") vr.moveInput.right = val;
+    };
+    btn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      setDir(true);
+    });
+    btn.addEventListener("pointerup", () => setDir(false));
+    btn.addEventListener("pointerleave", () => setDir(false));
+    btn.addEventListener("pointercancel", () => setDir(false));
+  });
+
   async function begin(headset) {
     try {
       $("note").textContent = "";
@@ -37,7 +56,7 @@ try {
             (await DeviceOrientationEvent.requestPermission()) !== "granted"
           ) {
             $("note").textContent =
-              "Motion access denied: drag or use WASD to look and move around.";
+              "Motion access denied: drag screen to look around.";
           }
         } catch {}
       }
@@ -51,7 +70,8 @@ try {
 
       room.visible = true;
       vr.scene.background = new THREE.Color("#cfd8e3");
-      hands.start();
+      // Headset uses rear camera; desktop/phone screen uses front selfie camera
+      hands.start(headset);
 
       Object.assign(vr.state, {
         ar: false,
@@ -62,6 +82,7 @@ try {
         backdrop: false,
       });
       $("hudTop").style.display = headset ? "none" : "flex";
+      $("walkPad").style.display = headset ? "none" : "grid";
       try {
         wakeLock = await navigator.wakeLock?.request("screen");
       } catch {}
@@ -82,6 +103,9 @@ try {
     experiment.leave();
     hands.stop();
     $("hudTop").style.display = "none";
+    $("walkPad").style.display = "none";
+    vr.moveInput.forward = 0;
+    vr.moveInput.right = 0;
     wakeLock?.release().catch(() => {});
     wakeLock = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -102,7 +126,6 @@ try {
 
   let last = performance.now();
   vr.renderer.setAnimationLoop((now) => {
-    if (now - last < 10) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!running) return;
@@ -111,7 +134,6 @@ try {
     experiment.update(now / 1000, dt);
     vr.updateGaze(dt);
     vr.render();
-    vr.adapt(dt);
   });
 } catch (err) {
   console.error(err);

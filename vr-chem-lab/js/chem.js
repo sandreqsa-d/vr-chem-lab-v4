@@ -1,224 +1,199 @@
-// Chemistry engine: Acid-Base Neutralization + Effervescent Precipitation & Gas Evolution
-export const ACID_M = 0.1,
-  BASE_M = 0.1,
-  ACID_ML = 50;
-export const DOSES_ML = [25, 20, 4, 1];
-export const OVERSHOOT_ML = 1;
-
-export function pH(acidMl, baseMl) {
-  const total = acidMl + baseMl;
-  if (total === 0) return 7.0;
-  const excess = (ACID_M * acidMl - BASE_M * baseMl) / total;
-  if (Math.abs(excess) < 1e-9) return 7.0;
-  return excess > 0 ? -Math.log10(excess) : 14 + Math.log10(-excess);
-}
-
-const SCALE = [
-  "#c4001a",
-  "#e0102a",
-  "#ee2b24",
-  "#f4561f",
-  "#f98a1b",
-  "#fbb815",
-  "#f2e01c",
-  "#35b848",
-  "#0f9f8f",
-  "#1479c9",
-  "#3454c4",
-  "#5a37b0",
-  "#6d259e",
-  "#5c1a86",
-  "#47106b",
-];
-
-export function indicatorColor(v) {
-  const x = Math.min(14, Math.max(0, v));
-  const i = Math.min(13, Math.floor(x));
-  const t = x - i;
-  const rgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
-  const a = rgb(SCALE[i]),
-    b = rgb(SCALE[i + 1]);
-  return (
-    "#" +
-    a
-      .map((c, k) =>
-        Math.round(c + (b[k] - c) * t)
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")
-  );
-}
-
-export const nature = (v) =>
-  v < 6.5 ? "ACIDIC" : v > 7.5 ? "BASIC" : "NEUTRAL";
-
-// Multi-reagent catalog on the lab table
+// js/chem.js — Analytical Chemistry Reagents & Multi-Stage Reaction Protocols
 export const REAGENTS = {
   hcl: {
-    name: "Hydrochloric Acid",
+    name: "Hydrochloric Acid (0.1M HCl)",
+    shortName: "0.1M HCl",
     formula: "HCl",
-    word: "0.1M ACID",
-    color: "#ef4444",
-    liquid: "#ffd6da",
-    kind: "bottle",
+    word: "0.1M AQ. ACID",
+    badgeColor: "#dc2626",
+    liquidColor: "#f1f5f9", // clear fuming aqueous acid
+    liquidOpacity: 0.48,
+    kind: "beaker",
   },
   naoh: {
-    name: "Sodium Hydroxide",
+    name: "Sodium Hydroxide (0.1M NaOH)",
+    shortName: "0.1M NaOH",
     formula: "NaOH",
-    word: "0.1M BASE",
-    color: "#3b82f6",
-    liquid: "#d6e8ff",
-    kind: "bottle",
+    word: "0.1M AQ. BASE",
+    badgeColor: "#2563eb",
+    liquidColor: "#e2e8f0", // clear colorless alkaline solution
+    liquidOpacity: 0.5,
+    kind: "beaker",
   },
   cuso4: {
-    name: "Copper(II) Sulfate",
+    name: "Copper(II) Sulfate (0.2M CuSO₄)",
+    shortName: "0.2M CuSO₄",
     formula: "CuSO₄",
-    word: "0.2M SALT",
-    color: "#0284c7",
-    liquid: "#38bdf8",
-    kind: "bottle",
+    word: "0.2M PENTAHYDRATE",
+    badgeColor: "#0284c7",
+    liquidColor: "#0ea5e9", // deep translucent azure blue solution
+    liquidOpacity: 0.82,
+    kind: "beaker",
   },
   na2co3: {
-    name: "Sodium Carbonate",
+    name: "Sodium Carbonate (0.2M Na₂CO₃)",
+    shortName: "0.2M Na₂CO₃",
     formula: "Na₂CO₃",
-    word: "CARBONATE",
-    color: "#10b981",
-    liquid: "#d1fae5",
-    kind: "bottle",
+    word: "0.2M CARBONATE",
+    badgeColor: "#059669",
+    liquidColor: "#ecfdf5", // slightly cloudy translucent solution
+    liquidOpacity: 0.62,
+    kind: "beaker",
   },
   agno3: {
-    name: "Silver Nitrate",
+    name: "Silver Nitrate (0.1M AgNO₃)",
+    shortName: "0.1M AgNO₃",
     formula: "AgNO₃",
-    word: "HALIDE TEST",
-    color: "#6366f1",
-    liquid: "#e0e7ff",
-    kind: "bottle",
+    word: "0.1M REAGENT",
+    badgeColor: "#4f46e5",
+    liquidColor: "#f8fafc",
+    liquidOpacity: 0.45,
+    kind: "beaker",
   },
   h2so4: {
-    name: "Sulfuric Acid",
+    name: "Sulfuric Acid (0.5M H₂SO₄)",
+    shortName: "0.5M H₂SO₄",
     formula: "H₂SO₄",
-    word: "CONC. ACID",
-    color: "#f97316",
-    liquid: "#ffedd5",
-    kind: "bottle",
+    word: "0.5M DIPROTIC",
+    badgeColor: "#ea580c",
+    liquidColor: "#fefce8", // slightly oily clear solution
+    liquidOpacity: 0.55,
+    kind: "beaker",
   },
   ind: {
-    name: "Universal Indicator",
+    name: "Universal pH Indicator Solution",
+    shortName: "Universal Indicator",
     formula: "pH IND",
-    word: "DROPPER",
-    color: "#8b5cf6",
-    liquid: "#a855f7",
+    word: "INDICATOR VIAL",
+    badgeColor: "#7c3aed",
+    liquidColor: "#6d28d9", // concentrated dark violet indicator
+    liquidOpacity: 0.92,
     kind: "dropper",
   },
   caco3: {
-    name: "Calcium Carbonate",
+    name: "Calcium Carbonate Powder (CaCO₃)",
+    shortName: "Solid CaCO₃",
     formula: "CaCO₃",
-    word: "POWDER",
-    color: "#cbd5e1",
-    liquid: "#f8fafc",
-    kind: "jar",
+    word: "ANHYDROUS SOLID",
+    badgeColor: "#475569",
+    liquidColor: "#f8fafc", // fine white chalky powder
+    liquidOpacity: 0.98,
+    kind: "powder",
   },
 };
 
-// Guided multi-step synthesis & neutralization protocols
 export const EXPERIMENTS = [
   {
     id: "synthesis",
-    title: "Copper Carbonate Precipitation & Acid Effervescence",
+    title: "Copper(II) Carbonate Precipitation & Acid Effervescence",
     equation:
-      "CuSO₄ + Na₂CO₃ → CuCO₃↓ (solid) + Na₂SO₄  |  + 2HCl → CO₂↑ + H₂O",
+      "CuSO₄(aq) + Na₂CO₃(aq) → CuCO₃(s)↓ + Na₂SO₄(aq)   |   CuCO₃(s) + 2HCl(aq) → CuCl₂(aq) + CO₂(g)↑ + H₂O(l)",
     steps: [
       {
         reagent: "cuso4",
         ml: 40,
-        title: "Step 1 of 4: Pour Copper(II) Sulfate (CuSO₄)",
-        hint: "Pick up the sky-blue CuSO₄ bottle and tilt it over the central 250 mL beaker.",
-        liquidColor: "#29a8f5",
+        title: "Step 1 of 4: Transfer 40 mL of 0.2M Copper(II) Sulfate (CuSO₄)",
+        hint: "Pick up the beaker labeled CuSO₄ (0.2M PENTAHYDRATE) and tilt it over the central 250 mL reaction beaker.",
+        liquidColor: "#0284c7",
+        liquidOpacity: 0.82,
         pH: 5.4,
         temp: 22.4,
-        bubbles: 0.1,
+        bubbles: 0.08,
         precipitate: 0,
+        precipColor: "#0d9488",
         vapor: 0,
       },
       {
         reagent: "na2co3",
         ml: 35,
-        title: "Step 2 of 4: Add Sodium Carbonate (Na₂CO₃) to Precipitate",
-        hint: "Pick up the green Na₂CO₃ bottle and pour it into the CuSO₄ solution to form solid CuCO₃ crystals.",
-        liquidColor: "#16a388",
+        title:
+          "Step 2 of 4: Precipitate CuCO₃ with 0.2M Sodium Carbonate (Na₂CO₃)",
+        hint: "Pick up the beaker labeled Na₂CO₃ (0.2M CARBONATE) and pour 35 mL into the CuSO₄ solution to form turquoise CuCO₃ solid.",
+        liquidColor: "#14b8a6",
+        liquidOpacity: 0.88,
         pH: 9.2,
         temp: 26.8,
-        bubbles: 0.35,
-        precipitate: 0.85,
-        vapor: 0.25,
+        bubbles: 0.3,
+        precipitate: 0.9,
+        precipColor: "#0f766e",
+        vapor: 0.2,
       },
       {
         reagent: "ind",
         ml: 5,
-        title: "Step 3 of 4: Add Universal Indicator Drops",
-        hint: "Pick up the purple pH Indicator dropper bottle and add drops to monitor alkalinity.",
+        title: "Step 3 of 4: Add 5 mL Universal pH Indicator Solution",
+        hint: "Pick up the pH IND dropper vial and dispense indicator into the reaction beaker to verify alkaline pH (~9.4).",
         liquidColor: "#2563eb",
+        liquidOpacity: 0.86,
         pH: 9.4,
         temp: 26.5,
-        bubbles: 0.15,
-        precipitate: 0.9,
+        bubbles: 0.12,
+        precipitate: 0.92,
+        precipColor: "#0f766e",
         vapor: 0.15,
       },
       {
         reagent: "hcl",
         ml: 40,
-        title: "Step 4 of 4: Dissolve Precipitate with Hydrochloric Acid (HCl)",
-        hint: "Pour red HCl into the flask to trigger vigorous CO₂ gas fizzing and neutralize to green!",
-        liquidColor: "#22c55e",
+        title:
+          "Step 4 of 4: Dissolve Precipitate with 0.1M Hydrochloric Acid (HCl)",
+        hint: "Pick up the beaker labeled HCl (0.1M AQ. ACID) and pour 40 mL to release CO₂ gas bubbles and neutralize the mixture.",
+        liquidColor: "#16a34a",
+        liquidOpacity: 0.78,
         pH: 7.0,
         temp: 34.2,
         bubbles: 1.0,
-        precipitate: 0.12,
+        precipitate: 0.1,
+        precipColor: "#0f766e",
         vapor: 0.85,
       },
     ],
   },
   {
     id: "neutralization",
-    title: "Precision HCl + NaOH Titration",
-    equation:
-      "HCl (aq) + NaOH (aq) → NaCl (aq) + H₂O (l)   [ΔH = -57.3 kJ/mol]",
+    title: "Strong Acid–Strong Base Neutralization (HCl + NaOH)",
+    equation: "HCl(aq) + NaOH(aq) → NaCl(aq) + H₂O(l)   [ΔH = -57.3 kJ/mol]",
     steps: [
       {
         reagent: "hcl",
         ml: 50,
-        title: "Step 1 of 3: Pour 50 mL Hydrochloric Acid (HCl)",
-        hint: "Grab the red HCl bottle and pour 50 mL into the central beaker.",
-        liquidColor: "#ef4444",
+        title: "Step 1 of 3: Add 50 mL of 0.1M Hydrochloric Acid (HCl)",
+        hint: "Pick up the beaker labeled HCl (0.1M AQ. ACID) and pour 50 mL into the central reaction beaker.",
+        liquidColor: "#e2e8f0",
+        liquidOpacity: 0.5,
         pH: 1.0,
         temp: 22.0,
-        bubbles: 0.15,
+        bubbles: 0.12,
         precipitate: 0,
-        vapor: 0.1,
+        precipColor: "#ffffff",
+        vapor: 0.12,
       },
       {
         reagent: "ind",
         ml: 5,
-        title: "Step 2 of 3: Add Universal pH Indicator",
-        hint: "Pick up the purple pH IND dropper so the acid turns deep crimson.",
+        title: "Step 2 of 3: Add Universal pH Indicator Solution",
+        hint: "Pick up the pH IND dropper vial and add indicator so the acidic HCl solution turns crimson red.",
         liquidColor: "#dc2626",
+        liquidOpacity: 0.85,
         pH: 1.0,
         temp: 22.1,
         bubbles: 0.1,
         precipitate: 0,
+        precipColor: "#ffffff",
         vapor: 0.1,
       },
       {
         reagent: "naoh",
         ml: 55,
-        title: "Step 3 of 3: Neutralize with Sodium Hydroxide (NaOH)",
-        hint: "Pour the blue NaOH bottle into the beaker until pH hits 7.0 (emerald green).",
+        title: "Step 3 of 3: Titrate with 0.1M Sodium Hydroxide (NaOH)",
+        hint: "Pick up the beaker labeled NaOH (0.1M AQ. BASE) and pour until the pH meter reads 7.00 (neutral emerald green).",
         liquidColor: "#22c55e",
+        liquidOpacity: 0.8,
         pH: 7.0,
         temp: 31.6,
-        bubbles: 0.65,
-        precipitate: 0.2,
+        bubbles: 0.6,
+        precipitate: 0.15,
+        precipColor: "#e2e8f0",
         vapor: 0.65,
       },
     ],

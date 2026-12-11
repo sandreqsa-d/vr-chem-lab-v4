@@ -1,6 +1,4 @@
-// Realistic enclosed 3D Analytical Chemistry Laboratory environment
-// Features: ceramic tile walls with cobalt stripe, tiled floor, overhead LED fixtures,
-// ventilated Fume Hood, wall chemical racks, side sink counter, window with sky, and central lab island.
+// Anti-flicker enclosed 3D Analytical Chemistry Laboratory environment.
 import * as THREE from '../vendor/three.module.min.js';
 import { panel, place } from './ui.js';
 
@@ -39,12 +37,10 @@ function makeWindowTexture() {
   grad.addColorStop(1, '#dbeafe');
   g.fillStyle = grad;
   g.fillRect(0, 0, 512, 384);
-  // Soft clouds
   g.fillStyle = 'rgba(255,255,255,0.88)';
   for (const [cx, cy, r] of [[135, 130, 42], [172, 138, 34], [350, 175, 38], [385, 182, 30]]) {
     g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
   }
-  // Window frame mullions
   g.strokeStyle = '#e2e8f0';
   g.lineWidth = 14;
   g.strokeRect(7, 7, 498, 370);
@@ -71,27 +67,23 @@ function makeFumeHoodSign() {
 
 export function buildRoom(scene) {
   scene.background = new THREE.Color('#cfd8e3');
-  scene.fog = new THREE.Fog('#cfd8e3', 9, 20);
+  scene.fog = new THREE.Fog('#cfd8e3', 10, 22);
 
-  // Studio + clinical overhead lighting
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b9bb0, 1.35);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8b9bb0, 1.4);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
   keyLight.position.set(2.5, 4.5, 2.8);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.bias = -0.0005;
   scene.add(keyLight);
 
-  const fillLight = new THREE.PointLight(0xe0f2fe, 0.7, 10);
+  const fillLight = new THREE.PointLight(0xe0f2fe, 0.65, 10);
   fillLight.position.set(-2.2, 2.8, -0.5);
   scene.add(fillLight);
 
   const room = new THREE.Group();
   scene.add(room);
 
-  // Floor (ceramic lab tiles)
+  // Floor
   const floorTex = makeGridTexture('#cbd5e1', '#94a3b8', 8);
   floorTex.repeat.set(6, 6);
   const floor = new THREE.Mesh(
@@ -99,10 +91,9 @@ export function buildRoom(scene) {
     new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.45, metalness: 0.05 })
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
   room.add(floor);
 
-  // Ceiling + 3 recessed LED light panels
+  // Ceiling + recessed LED lights (well separated in Y so no z-fighting)
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(11, 11),
     new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.85 })
@@ -113,14 +104,14 @@ export function buildRoom(scene) {
 
   for (const lx of [-2.6, 0, 2.6]) {
     const panelLight = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 0.05, 0.75),
+      new THREE.BoxGeometry(1.35, 0.04, 0.75),
       new THREE.MeshBasicMaterial({ color: '#ffffff' })
     );
-    panelLight.position.set(lx, 3.52, -1.6);
+    panelLight.position.set(lx, 3.49, -1.6);
     room.add(panelLight);
   }
 
-  // Walls: lower half tiled with cobalt blue trim, upper half clean off-white plaster
+  // Walls (using PlaneGeometry inset slightly at corners so corner boxes never overlap/flicker)
   const wallTileTex = makeGridTexture('#f1f5f9', '#cbd5e1', 12, 0, '#1d63dc');
   wallTileTex.repeat.set(5, 1);
   const lowerWallMat = new THREE.MeshStandardMaterial({ map: wallTileTex, roughness: 0.35 });
@@ -128,22 +119,21 @@ export function buildRoom(scene) {
 
   function addWall(w, x, z, rotY) {
     const g = new THREE.Group();
-    const low = new THREE.Mesh(new THREE.BoxGeometry(w, 1.75, 0.12), lowerWallMat);
+    const low = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.75), lowerWallMat);
     low.position.y = 0.875;
-    low.receiveShadow = true;
-    const high = new THREE.Mesh(new THREE.BoxGeometry(w, 1.8, 0.12), upperWallMat);
+    const high = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.8), upperWallMat);
     high.position.y = 2.65;
     g.add(low, high);
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
     room.add(g);
   }
-  addWall(11, 0, -4.4, 0);
-  addWall(11, -4.8, 0, Math.PI / 2);
-  addWall(11, 4.8, 0, -Math.PI / 2);
-  addWall(11, 0, 4.8, Math.PI);
+  addWall(9.6, 0, -4.4, 0);
+  addWall(9.2, -4.8, 0.2, Math.PI / 2);
+  addWall(9.2, 4.8, 0.2, -Math.PI / 2);
+  addWall(9.6, 0, 4.8, Math.PI);
 
-  // Back-left Fume Hood (matching reference screenshot)
+  // Back-left Fume Hood (clear Z offsets between body, sash, and sign)
   const hood = new THREE.Group();
   const hoodBody = new THREE.Mesh(
     new THREE.BoxGeometry(1.75, 2.65, 0.85),
@@ -151,25 +141,25 @@ export function buildRoom(scene) {
   );
   hoodBody.position.y = 1.325;
   const hoodSash = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 1.05, 0.04),
-    new THREE.MeshPhysicalMaterial({ color: '#bae6fd', transparent: true, opacity: 0.45, roughness: 0.1 })
+    new THREE.PlaneGeometry(1.5, 1.05),
+    new THREE.MeshBasicMaterial({ color: '#bae6fd', transparent: true, opacity: 0.55 })
   );
-  hoodSash.position.set(0, 1.62, 0.43);
+  hoodSash.position.set(0, 1.62, 0.44);
   const hoodCounter = new THREE.Mesh(
     new THREE.BoxGeometry(1.82, 0.07, 0.92),
     new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.3 })
   );
-  hoodCounter.position.set(0, 1.02, 0.03);
+  hoodCounter.position.set(0, 1.02, 0.04);
   const hoodSign = new THREE.Mesh(
     new THREE.PlaneGeometry(0.62, 0.13),
     new THREE.MeshBasicMaterial({ map: makeFumeHoodSign() })
   );
-  hoodSign.position.set(0, 2.42, 0.44);
+  hoodSign.position.set(0, 2.42, 0.45);
   hood.add(hoodBody, hoodSash, hoodCounter, hoodSign);
   hood.position.set(-2.35, 0, -3.9);
   room.add(hood);
 
-  // Center-back double shelves with rows of colorful reagent vials
+  // Center-back shelves with reagent vials
   const shelfMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.4, metalness: 0.3 });
   const vialColors = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
   for (const sy of [2.05, 2.55]) {
@@ -187,15 +177,15 @@ export function buildRoom(scene) {
     }
   }
 
-  // Back-right daylight window
+  // Back-right daylight window (offset 0.04m in front of wall so zero z-fighting)
   const win = new THREE.Mesh(
     new THREE.PlaneGeometry(1.9, 1.35),
     new THREE.MeshBasicMaterial({ map: makeWindowTexture() })
   );
-  win.position.set(2.15, 2.25, -4.32);
+  win.position.set(2.15, 2.25, -4.35);
   room.add(win);
 
-  // Left wall sink station & faucet
+  // Left & Right side counters
   const sideCounterMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.5 });
   const topMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35 });
   const leftCabinet = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.92, 2.6), sideCounterMat);
@@ -206,7 +196,7 @@ export function buildRoom(scene) {
     new THREE.BoxGeometry(0.55, 0.02, 0.85),
     new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7, roughness: 0.25 })
   );
-  sinkBasin.position.set(-4.3, 0.985, -1.5);
+  sinkBasin.position.set(-4.3, 0.995, -1.5);
   const faucetNeck = new THREE.Mesh(
     new THREE.TorusGeometry(0.11, 0.016, 8, 16, Math.PI),
     new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.2 })
@@ -215,17 +205,15 @@ export function buildRoom(scene) {
   faucetNeck.rotation.y = Math.PI / 2;
   room.add(leftCabinet, leftTop, sinkBasin, faucetNeck);
 
-  // Right wall lab counter
   const rightCabinet = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.92, 2.8), sideCounterMat);
   rightCabinet.position.set(4.35, 0.46, -1.4);
   const rightTop = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 2.86), topMat);
   rightTop.position.set(4.35, 0.95, -1.4);
   room.add(rightCabinet, rightTop);
 
-  // Overhead lab header banner
   const sign = panel(2.2, 0.3, '#38bdf8');
-  sign.userData.set('ANALYTICAL CHEMISTRY LAB');
-  place(sign, 0, 3.18, -4.25, room);
+  sign.userData.set('CLASS 10 CHEMISTRY LAB');
+  place(sign, 0, 3.18, -4.32, room);
 
   return room;
 }
