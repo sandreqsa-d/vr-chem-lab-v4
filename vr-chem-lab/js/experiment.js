@@ -1,4 +1,4 @@
-// js/experiment.js — Fixed Tilt Direction, Aligned Apparatus & New Experiment #4: Tesla Coil (ტესლას კოჭა)
+// js/experiment.js — Chest-Calibrated Depth, Non-Inverting Wrist Orientation, Fixed-Station Fist Cycling & C#-Styled Experiments 1-3 + Tesla Coil #4
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -139,7 +139,10 @@ class SculptedDarkHand3D {
     this.group.visible = true;
     cam.updateMatrixWorld();
 
-    if (slot.pinch) {
+    if (slot.fistPalmUp) {
+      this.skinMat.color.setHex(0xf59e0b);
+      this.pointerDot.material.color.setHex(0xf59e0b);
+    } else if (slot.pinch) {
       this.skinMat.color.setHex(0x10b981);
       this.pointerDot.material.color.setHex(0x10b981);
     } else {
@@ -147,21 +150,23 @@ class SculptedDarkHand3D {
       this.pointerDot.material.color.setHex(0x0284c7);
     }
 
+    // Hand held at chest (depth=1) -> ~0.34m in front of camera; extended reach (depth=0) -> ~0.86m
     const lm0 = slot.points[0];
-    const reach = THREE.MathUtils.lerp(0.46, 0.96, THREE.MathUtils.clamp(slot.depth, 0, 1));
-    const vx = (lm0.x - 0.5) * 2.9 * hands.tanX() * reach;
-    const vy = (0.5 - lm0.y) * 2.5 * hands.tanY() * reach;
+    const reach = THREE.MathUtils.lerp(0.86, 0.34, THREE.MathUtils.clamp(slot.depth, 0, 1));
+    const vx = (lm0.x - 0.5) * 2.65 * hands.tanX() * reach;
+    const vy = (0.5 - lm0.y) * 2.35 * hands.tanY() * reach;
     const targetWrist = new THREE.Vector3(vx, vy, -reach).applyMatrix4(cam.matrixWorld);
+    targetWrist.y = Math.max(TABLE_Y + 0.025, targetWrist.y);
 
     if (!this._hasAnchor) {
       this._smoothAnchor.copy(targetWrist);
       this._hasAnchor = true;
     } else {
-      this._smoothAnchor.lerp(targetWrist, 0.28);
+      this._smoothAnchor.lerp(targetWrist, 0.44);
     }
 
     const camQuat = cam.getWorldQuaternion(new THREE.Quaternion());
-    const handScale = 0.43;
+    const handScale = 0.42;
     const offset = new THREE.Vector3();
 
     for (let i = 0; i < 21; i++) {
@@ -173,6 +178,7 @@ class SculptedDarkHand3D {
       );
       offset.applyQuaternion(camQuat);
       this._pts[i].copy(this._smoothAnchor).add(offset);
+      this._pts[i].y = Math.max(TABLE_Y + 0.012, this._pts[i].y);
     }
 
     for (const seg of this.segments) {
@@ -371,31 +377,31 @@ class InfoBoard3D {
     parent.add(this.root);
 
     const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(1.38, 0.68, 0.02),
-      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      new THREE.BoxGeometry(1.44, 0.74, 0.022),
+      new THREE.MeshLambertMaterial({ color: 0x0f172a })
     );
     this.root.add(frame);
 
     this.canvas = document.createElement('canvas');
     this.canvas.width = 1280;
-    this.canvas.height = 640;
+    this.canvas.height = 660;
     this.tex = new THREE.CanvasTexture(this.canvas);
     this.tex.colorSpace = THREE.SRGBColorSpace;
 
     const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.34, 0.64),
+      new THREE.PlaneGeometry(1.40, 0.70),
       new THREE.MeshBasicMaterial({ map: this.tex })
     );
-    screen.position.z = 0.012;
+    screen.position.z = 0.013;
     this.root.add(screen);
 
     const legMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-    for (const x of [-0.56, 0.56]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.025), legMat);
-      leg.position.set(x, -0.44, -0.01);
+    for (const x of [-0.58, 0.58]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.25, 0.025), legMat);
+      leg.position.set(x, -0.46, -0.01);
       this.root.add(leg);
       const foot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.014, 0.16), legMat);
-      foot.position.set(x, -0.555, 0);
+      foot.position.set(x, -0.58, 0);
       this.root.add(foot);
     }
 
@@ -458,44 +464,44 @@ class InfoBoard3D {
     const W = this.canvas.width;
     const H = this.canvas.height;
 
-    ctx.fillStyle = '#091122';
+    ctx.fillStyle = '#060c18';
     ctx.fillRect(0, 0, W, H);
 
     ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 6;
     ctx.strokeRect(12, 12, W - 24, H - 24);
 
-    let y = 66;
+    let y = 74;
     ctx.fillStyle = '#38bdf8';
-    ctx.font = '800 44px system-ui, sans-serif';
+    ctx.font = '900 50px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(this._title, 38, y);
-    y += 52;
+    ctx.fillText(this._title, 40, y);
+    y += 58;
 
     if (this._highlight) {
       ctx.fillStyle = '#fde047';
-      ctx.font = '700 32px system-ui, sans-serif';
-      ctx.fillText(this._highlight, 38, y);
-      y += 48;
+      ctx.font = '800 36px system-ui, sans-serif';
+      ctx.fillText(this._highlight, 40, y);
+      y += 54;
     } else {
-      y += 8;
+      y += 10;
     }
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '500 29px system-ui, sans-serif';
-    const lines = this._wrapLines(ctx, this._body, W - 76);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 33px system-ui, sans-serif';
+    const lines = this._wrapLines(ctx, this._body, W - 80);
     for (const line of lines) {
-      if (y > H - 92) break;
-      ctx.fillText(line, 38, y);
-      y += 38;
+      if (y > H - 98) break;
+      ctx.fillText(line, 40, y);
+      y += 43;
     }
 
     if (this._footer) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
-      ctx.fillRect(18, H - 78, W - 36, 58);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.98)';
+      ctx.fillRect(18, H - 84, W - 36, 64);
       ctx.fillStyle = '#34d399';
-      ctx.font = '700 26px system-ui, sans-serif';
-      ctx.fillText(this._footer, 36, H - 41);
+      ctx.font = '800 29px system-ui, sans-serif';
+      ctx.fillText(this._footer, 36, H - 43);
     }
 
     this.tex.needsUpdate = true;
@@ -507,29 +513,29 @@ export function createExperiment(vr) {
 
   const group = new THREE.Group();
   const desk = new THREE.Group();
-  desk.position.set(0, TABLE_Y, -0.52);
+  desk.position.set(0, TABLE_Y, -0.46);
   group.add(desk);
 
   function buildLabBenchAndProps() {
-    const benchW = 2.05;
-    const benchD = 0.94;
-    const topThick = 0.042;
+    const benchW = 2.08;
+    const benchD = 0.96;
+    const topThick = 0.044;
 
     const topMesh = new THREE.Mesh(
       new THREE.BoxGeometry(benchW, topThick, benchD),
-      new THREE.MeshLambertMaterial({ color: 0x8ea4be })
+      new THREE.MeshLambertMaterial({ color: 0xf8fafc })
     );
     topMesh.position.set(0, -topThick * 0.5, 0);
     desk.add(topMesh);
 
     const trim = new THREE.Mesh(
       new THREE.BoxGeometry(benchW + 0.012, 0.016, benchD + 0.012),
-      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      new THREE.MeshLambertMaterial({ color: 0x334155 })
     );
     trim.position.set(0, -topThick + 0.008, 0);
     desk.add(trim);
 
-    const legMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const legMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
     for (const lx of [-0.90, 0.90]) {
       for (const lz of [-0.38, 0.38]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, TABLE_Y - topThick, 0.055), legMat);
@@ -538,7 +544,6 @@ export function createExperiment(vr) {
       }
     }
 
-    // Optical Microscope on Far Left
     const scope = new THREE.Group();
     scope.position.set(-0.84, 0, -0.08);
     scope.rotation.y = 0.35;
@@ -569,7 +574,6 @@ export function createExperiment(vr) {
     sEye.rotation.x = -0.35;
     scope.add(sEye);
 
-    // Retort Stand & Glass Burette on Far Right
     const stand = new THREE.Group();
     stand.position.set(0.84, 0, -0.10);
     desk.add(stand);
@@ -596,7 +600,7 @@ export function createExperiment(vr) {
 
   buildLabBenchAndProps();
 
-  const board = new InfoBoard3D(desk, new THREE.Vector3(0, 0.55, -0.36));
+  const board = new InfoBoard3D(desk, new THREE.Vector3(0, 0.56, -0.36));
   const foamPool = new FoamSystem(group);
 
   const CATALOG = [
@@ -616,16 +620,17 @@ export function createExperiment(vr) {
 
   const heldByHand = { Left: null, Right: null };
   const prevPinch = { Left: false, Right: false };
+  const fistHoldTime = { Left: 0, Right: 0 };
+  const fistTriggered = { Left: false, Right: false };
 
-  // ---- Large, Crisp Under-Monitor Georgian Bar ----
   const navBar = new THREE.Group();
   navBar.position.set(0, 0.14, -0.33);
   navBar.rotation.x = -0.22;
   desk.add(navBar);
 
   const navBacking = new THREE.Mesh(
-    new THREE.BoxGeometry(1.38, 0.18, 0.02),
-    new THREE.MeshLambertMaterial({ color: 0x090f1d })
+    new THREE.BoxGeometry(1.42, 0.19, 0.02),
+    new THREE.MeshLambertMaterial({ color: 0x060c18 })
   );
   navBar.add(navBacking);
 
@@ -634,13 +639,13 @@ export function createExperiment(vr) {
 
   function addNavButton(label, xPos, yPos, width, baseHex, onTrigger) {
     const mat = new THREE.MeshBasicMaterial({ color: baseHex });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.068, 0.016), mat);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.072, 0.016), mat);
     mesh.position.set(xPos, yPos, 0.013);
     mesh.userData.baseColor = baseHex;
     mesh.userData.onSelect = onTrigger;
     navBar.add(mesh);
 
-    const lbl = createTextSprite(label, { color: '#090f1d', fontSize: 28, width: 460, height: 76 });
+    const lbl = createTextSprite(label, { color: '#060c18', fontSize: 31, width: 480, height: 80 });
     lbl.position.set(xPos, yPos, 0.023);
     navBar.add(lbl);
 
@@ -648,8 +653,8 @@ export function createExperiment(vr) {
       const c = lbl.material.map.image;
       const ctx = c.getContext('2d');
       ctx.clearRect(0, 0, c.width, c.height);
-      ctx.fillStyle = '#090f1d';
-      ctx.font = '800 28px system-ui, sans-serif';
+      ctx.fillStyle = '#060c18';
+      ctx.font = '900 31px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(newText, c.width / 2, c.height / 2);
@@ -661,12 +666,12 @@ export function createExperiment(vr) {
   }
 
   CATALOG.forEach((item, idx) => {
-    const x = -0.495 + idx * 0.33;
-    addNavButton(item.label, x, 0.042, 0.315, 0xe2e8f0, () => selectExperiment(idx));
+    const x = -0.51 + idx * 0.34;
+    addNavButton(item.label, x, 0.044, 0.325, 0xe2e8f0, () => selectExperiment(idx));
   });
 
-  addNavButton('განახლება (RESET)', -0.33, -0.042, 0.64, 0xf87171, () => selectExperiment(currentIndex));
-  navLightsBtn = addNavButton('განათება: დღის', 0.33, -0.042, 0.64, 0xfbbf24, () => setDimmed(!dimmed));
+  addNavButton('განახლება (RESET)', -0.34, -0.044, 0.66, 0xf87171, () => selectExperiment(currentIndex));
+  navLightsBtn = addNavButton('განათება: დღის', 0.34, -0.044, 0.66, 0xfbbf24, () => setDimmed(!dimmed));
 
   const gazeRaycaster = new THREE.Raycaster();
   const fingerRaycaster = new THREE.Raycaster();
@@ -674,7 +679,6 @@ export function createExperiment(vr) {
   let gazeTimer = 0;
   let gazeLocked = false;
 
-  // ---- PC Mouse Drag + Fixed Scroll-Wheel / Q-E Tilt Controls ----
   const raycaster = new THREE.Raycaster();
   let mouseHeld = null;
   let mouseTiltAngle = 0;
@@ -693,7 +697,6 @@ export function createExperiment(vr) {
     }
 
     if (activeExp) {
-      // Check clickable experiment switches (e.g. Tesla coil power switch)
       if (activeExp.clickables) {
         const swHits = raycaster.intersectObjects(activeExp.clickables, true);
         if (swHits.length > 0) {
@@ -717,7 +720,6 @@ export function createExperiment(vr) {
     }
   });
 
-  // Mouse wheel tilts held beaker/tube naturally (scroll down = tilt right to pour, scroll up = upright)
   window.addEventListener('wheel', (e) => {
     if (!mouseHeld) return;
     mouseTiltAngle = THREE.MathUtils.clamp(mouseTiltAngle + Math.sign(e.deltaY) * 0.25, -0.3, 2.2);
@@ -752,7 +754,7 @@ export function createExperiment(vr) {
       }
       const finalTilt = mouseTiltAngle !== 0 ? mouseTiltAngle : autoTilt;
       const basePitch = mouseHeld.holdStyle === 'wand' ? -0.45 : 0;
-      mouseHeld.root.rotation.set(basePitch, 0, -finalTilt, 'YXZ');
+      mouseHeld.root.rotation.set(basePitch, 0, finalTilt, 'YXZ');
     }
   });
 
@@ -782,7 +784,7 @@ export function createExperiment(vr) {
     }
     dimSphere.material.opacity = dimmed ? 0.68 : 0;
     dimSphere.visible = dimmed;
-    vr.scene.background = new THREE.Color(dimmed ? '#060a14' : '#9eb3c9');
+    vr.scene.background = new THREE.Color(dimmed ? '#060a14' : '#e2ecf5');
     if (navLightsBtn) {
       navLightsBtn.userData.baseColor = dimmed ? 0x38bdf8 : 0xfbbf24;
       navLightsBtn.material.color.setHex(navLightsBtn.userData.baseColor);
@@ -790,35 +792,42 @@ export function createExperiment(vr) {
     }
   }
 
-  // ---- 1. სპილოს კბილის პასტა ----
+  // ---- 1. სპილოს კბილის პასტა (Reference-Matched Tray, Glass Foot, Nameplates & Hints) ----
   function buildToothpaste(expRoot) {
     board.setIntro(
       'სპილოს კბილის პასტა (Elephant Toothpaste)',
       '1. აიღეთ კალიუმის იოდიდის (KI კატალიზატორი) ჭიქა.\n' +
-      '2. მიიტანეთ მაღალი ცილინდრის თავზე და დახარეთ ჩასასხმელად (PC-ზე: მაუსის ბორბალი ან E).\n\n' +
-      'დააკვირდით ზოლებიანი ქაფის ამოფრქვევასა და სითბოს გამოყოფას!'
+      '2. მიიტანეთ მაღალი ცილინდრის მწვანე რგოლთან და დახარეთ ჩასასხმელად.\n\n' +
+      'ცილინდრში ასხია 30% H2O2, საპონი და ფერადი ზოლები. დააკვირდით ეგზოთერმულ ამოფრქვევას!'
     );
 
     const containers = [];
-    const trayMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
-    const tray = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.008, 0.36), trayMat);
+    const trayMat = new THREE.MeshPhongMaterial({ color: 0xd1d5db, shininess: 65 });
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.008, 0.40), trayMat);
     tray.position.set(0, 0.004, -0.03);
     expRoot.add(tray);
 
     for (const [rx, rz, sx, sz] of [
-      [0, -0.21, 0.58, 0.008],
-      [0, 0.15, 0.58, 0.008],
-      [-0.29, -0.03, 0.008, 0.36],
-      [0.29, -0.03, 0.008, 0.36],
+      [0, -0.23, 0.62, 0.008],
+      [0, 0.17, 0.62, 0.008],
+      [-0.31, -0.03, 0.008, 0.40],
+      [0.31, -0.03, 0.008, 0.40],
     ]) {
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.024, sz), trayMat);
-      rim.position.set(rx, 0.012, rz);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.028, sz), trayMat);
+      rim.position.set(rx, 0.014, rz);
       expRoot.add(rim);
     }
 
+    const cylFoot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.052, 0.006, 20),
+      new THREE.MeshPhongMaterial({ color: 0xdbeafe, shininess: 90 })
+    );
+    cylFoot.position.set(0, 0.011, -0.03);
+    expRoot.add(cylFoot);
+
     let started = false;
     const cylSpec = ContainerSpec.Cylinder;
-    const cylY = 0.008 + cylSpec.wall + cylSpec.length * 0.5;
+    const cylY = 0.014 + cylSpec.wall + cylSpec.length * 0.5;
     const cylinder = new LabContainer({
       spec: cylSpec,
       label: '30% H2O2 + საპონი',
@@ -832,7 +841,7 @@ export function createExperiment(vr) {
           board.show(
             'კატალიზური დაშლა — სპილოს კბილის პასტა!',
             '2 H2O2(aq) → 2 H2O(l) + O2(g)   [კატალიზატორი: I-]',
-            'იოდიდის იონები აჩქარებენ წყალბადის ზეჟანგის დაშლას წყლად და ჟანგბადად. საპონი იჭერს ჟანგბადს მილიარდობით ბუშტუკში და წარმოქმნის ცხელ ქაფს.'
+            'იოდიდის იონები აჩქარებენ წყალბადის ზეჟანგის დაშლას წყლად და ჟანგბადად. საპონი იჭერს ჟანგბადს მილიარდობით ბუშტუკში და წარმოქმნის ცხელ, ორთქლიან ქაფს.'
           );
         }
       },
@@ -844,54 +853,85 @@ export function createExperiment(vr) {
       new THREE.Color(0.26, 0.56, 1.0),
       new THREE.Color(0.36, 0.86, 0.42),
       new THREE.Color(0.98, 0.97, 0.94),
+      new THREE.Color(0.68, 0.38, 0.95),
     ];
     containers.push(cylinder);
 
     const bSpec = ContainerSpec.Beaker;
+    const beakerPos = new THREE.Vector3(0.32, bSpec.wall + bSpec.length * 0.5, 0.16);
     const beaker = new LabContainer({
       spec: bSpec,
       label: 'KI კატალიზატორი',
       mix: ChemicalMix.potassiumIodide(55),
       parent: expRoot,
-      localPos: new THREE.Vector3(0.28, bSpec.wall + bSpec.length * 0.5, 0.15),
+      localPos: beakerPos,
       grabbable: true,
     });
     beaker.returnHomeOnRelease = true;
     containers.push(beaker);
 
+    const cylCard = createTextSprite('30% H2O2 + საპონი + საღებავი', { color: '#0f172a', fontSize: 22, width: 420, height: 52 });
+    cylCard.rotation.x = -Math.PI / 4;
+    cylCard.position.set(0, 0.025, 0.08);
+    expRoot.add(cylCard);
+
+    const beakerCard = createTextSprite('KI კატალიზატორი', { color: '#0f172a', fontSize: 22, width: 280, height: 52 });
+    beakerCard.rotation.x = -Math.PI / 3;
+    beakerCard.position.set(beakerPos.x, 0.012, beakerPos.z + 0.065);
+    expRoot.add(beakerCard);
+
+    const grabHint = createTextSprite('1. აიღეთ ჭიქა', { color: '#0284c7', fontSize: 24, width: 260, height: 52 });
+    grabHint.position.set(beakerPos.x, beakerPos.y + 0.09, beakerPos.z);
+    expRoot.add(grabHint);
+
+    const pourHint = createTextSprite('2. მიიტანეთ ცილინდრთან', { color: '#059669', fontSize: 24, width: 340, height: 52 });
+    pourHint.position.set(0, cylY + cylSpec.length * 0.5 + 0.08, -0.03);
+    pourHint.visible = false;
+    expRoot.add(pourHint);
+
     const zoneMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-    const zone = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.15, 24), zoneMat);
+    const zone = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.15, 28), zoneMat);
     zone.rotation.x = -Math.PI / 2;
-    zone.position.set(0, cylY + cylSpec.length * 0.5 + 0.01, -0.03);
+    zone.position.set(0, cylY + cylSpec.length * 0.5 + 0.008, -0.03);
     zone.visible = false;
     expRoot.add(zone);
 
     const steam = new ParticleEmitter3D(expRoot, {
-      max: 55,
+      max: 60,
       additive: false,
       size: 0.06,
-      life: 1.9,
+      life: 2.0,
       speed: 0.12,
-      spread: 0.16,
+      spread: 0.18,
       color: new THREE.Color(0.95, 0.97, 1.0),
-      opacity: 0.35,
+      opacity: 0.38,
     });
     steam.origin.set(0, cylY + cylSpec.length * 0.5 + 0.02, -0.03);
 
-    const glow = new THREE.PointLight(0xff7722, 0, 0.85);
+    const glow = new THREE.PointLight(0xff7722, 0, 0.9);
     glow.position.set(0, cylY + cylSpec.length * 0.5 + 0.04, 0.01);
     expRoot.add(glow);
 
     return {
       containers,
       grabbables: [beaker],
-      update(dt) {
+      update(dt, time) {
         for (const c of containers) c.update(dt, containers, foamPool);
-        zone.visible = !started && beaker.isHeld;
-        if (zone.visible) zoneMat.opacity = beaker.isOver(cylinder) ? 0.72 : 0.35;
-        steam.rate = 24 * cylinder.heat;
+        const holding = beaker.isHeld;
+        const over = holding && beaker.isOver(cylinder);
+
+        grabHint.visible = !started && !holding;
+        grabHint.position.y = beakerPos.y + 0.09 + 0.007 * Math.sin(time * 3.5);
+
+        pourHint.visible = !started && holding;
+        pourHint.position.y = cylY + cylSpec.length * 0.5 + 0.08 + 0.007 * Math.sin(time * 3.5);
+
+        zone.visible = !started && holding;
+        if (zone.visible) zoneMat.opacity = over ? 0.72 : 0.35;
+
+        steam.rate = 28 * cylinder.heat;
         steam.update(dt);
-        glow.intensity = cylinder.heat * 2.2;
+        glow.intensity = cylinder.heat * 2.4;
       },
       dispose() {
         for (const c of containers) c.dispose();
@@ -900,32 +940,41 @@ export function createExperiment(vr) {
     };
   }
 
-  // ---- 2. ალის ტესტი ----
+  // ---- 2. ალის ტესტი (Reference-Matched Burner Collar, Gas Tap, Recessed Holder & Hints) ----
   function buildFlameTest(expRoot) {
     board.setIntro(
       'ალის ტესტი (ორივე ხელით შერევა)',
-      '1. ორივე ხელით აიღეთ სხვადასხვა მეტალის მარყუჟი (Cu, Li, Na, K, Mg).\n' +
-      '2. მიიტანეთ სანთურის ალთან — შეგიძლიათ ორივე ერთად ჩადოთ ფერების შესარევად!'
+      '1. აიღეთ მავთულის მარყუჟი მეტალის მარილით (Cu, Li, Na, K, Mg).\n' +
+      '2. მიიტანეთ სანთურის ალთან — შეგიძლიათ ორივე ხელით ორი მეტალი ერთად შეურიოთ!'
     );
 
     const burnerPos = new THREE.Vector3(-0.08, 0, -0.02);
     const matDark = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-    const matSteel = new THREE.MeshPhongMaterial({ color: 0x64748b, shininess: 70 });
+    const matSteel = new THREE.MeshPhongMaterial({ color: 0x94a3b8, shininess: 80 });
+    const matCollar = new THREE.MeshPhongMaterial({ color: 0x64748b, shininess: 70 });
 
     const heatMat = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.006, 0.24), matDark);
     heatMat.position.set(burnerPos.x, 0.003, burnerPos.z);
     expRoot.add(heatMat);
 
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.014, 18), matDark);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.014, 20), matDark);
     base.position.set(burnerPos.x, 0.013, burnerPos.z);
     expRoot.add(base);
 
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.11, 16), matSteel);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.016, 18), matCollar);
+    collar.position.set(burnerPos.x, 0.028, burnerPos.z);
+    expRoot.add(collar);
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.11, 18), matSteel);
     barrel.position.set(burnerPos.x, 0.075, burnerPos.z);
     expRoot.add(barrel);
 
+    const gasTap = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.022), matSteel);
+    gasTap.position.set(burnerPos.x, 0.024, burnerPos.z - 0.022);
+    expRoot.add(gasTap);
+
     const gasHose = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.005, 0.005, 0.24, 8),
+      new THREE.CylinderGeometry(0.0055, 0.0055, 0.24, 10),
       new THREE.MeshLambertMaterial({ color: 0xf97316 })
     );
     gasHose.rotation.x = Math.PI / 2;
@@ -937,7 +986,7 @@ export function createExperiment(vr) {
     expRoot.add(flameBase);
 
     const flameParticles = new ParticleEmitter3D(flameBase, {
-      max: 85,
+      max: 95,
       additive: true,
       size: 0.048,
       life: 0.26,
@@ -946,10 +995,10 @@ export function createExperiment(vr) {
       color: new THREE.Color(0.25, 0.55, 1.0),
       opacity: 0.9,
     });
-    flameParticles.rate = 120;
+    flameParticles.rate = 125;
 
     const coreParticles = new ParticleEmitter3D(flameBase, {
-      max: 40,
+      max: 45,
       additive: true,
       size: 0.024,
       life: 0.14,
@@ -958,7 +1007,7 @@ export function createExperiment(vr) {
       color: new THREE.Color(0.45, 0.75, 1.0),
       opacity: 0.95,
     });
-    coreParticles.rate = 65;
+    coreParticles.rate = 70;
 
     const glowMat = new THREE.SpriteMaterial({
       map: SOFT_DOT,
@@ -987,19 +1036,25 @@ export function createExperiment(vr) {
       { sym: 'Mg', name: 'მაგნიუმი (Mg)', salt: 'Mg', colour: 'კაშკაშა თეთრი ნათება', hex: 0xffffff, powder: 0x94a3b8, sci: 'მაგნიუმი იწვის თვალისმომჭრელი თეთრი ალის ნათებით.' },
     ];
 
-    const holderPos = new THREE.Vector3(0.25, 0, 0.14);
+    const holderPos = new THREE.Vector3(0.26, 0, 0.14);
     const holder = new THREE.Mesh(
-      new THREE.BoxGeometry(0.33, 0.04, 0.06),
-      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      new THREE.BoxGeometry(0.34, 0.04, 0.064),
+      new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })
     );
     holder.position.set(holderPos.x, 0.02, holderPos.z);
     expRoot.add(holder);
 
+    const holeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
     const loops = [];
     SAMPLES.forEach((s, i) => {
       const x = holderPos.x - 0.12 + i * 0.06;
-      const lbl = createTextSprite(s.sym, { color: '#f8fafc', fontSize: 32, width: 110, height: 70 });
-      lbl.position.set(x, 0.02, holderPos.z + 0.032);
+
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.002, 12), holeMat);
+      hole.position.set(x, 0.041, holderPos.z);
+      expRoot.add(hole);
+
+      const lbl = createTextSprite(s.sym, { color: '#0f172a', fontSize: 32, width: 110, height: 70 });
+      lbl.position.set(x, 0.02, holderPos.z + 0.034);
       expRoot.add(lbl);
 
       const root = new THREE.Group();
@@ -1044,6 +1099,15 @@ export function createExperiment(vr) {
       });
     });
 
+    const grabHint = createTextSprite('1. აიღეთ მარყუჟი', { color: '#0284c7', fontSize: 24, width: 280, height: 52 });
+    grabHint.position.set(holderPos.x, 0.25, holderPos.z);
+    expRoot.add(grabHint);
+
+    const flameHint = createTextSprite('2. წვერი ალში', { color: '#059669', fontSize: 24, width: 260, height: 52 });
+    flameHint.position.set(burnerPos.x, 0.28, burnerPos.z);
+    flameHint.visible = false;
+    expRoot.add(flameHint);
+
     let currentColor = new THREE.Color(0x3b82f6);
     let shownKey = '';
     let inFlameTimer = 0;
@@ -1054,12 +1118,19 @@ export function createExperiment(vr) {
       update(dt, time) {
         const flameWorld = flameBase.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.06, 0));
         const activeSamples = [];
+        let anyHeld = false;
 
         for (const lp of loops) {
+          if (lp.isHeld) anyHeld = true;
           const tipWorld = lp.tip.getWorldPosition(new THREE.Vector3());
           const d = tipWorld.distanceTo(flameWorld);
           if (d < 0.13) activeSamples.push(lp.sample);
         }
+
+        grabHint.visible = !anyHeld && shownKey === '';
+        grabHint.position.y = 0.25 + 0.007 * Math.sin(time * 3.5);
+        flameHint.visible = anyHeld && activeSamples.length === 0;
+        flameHint.position.y = 0.28 + 0.007 * Math.sin(time * 3.5);
 
         const targetColor = new THREE.Color(0x3b82f6);
         if (activeSamples.length === 1) {
@@ -1072,7 +1143,7 @@ export function createExperiment(vr) {
 
         const flicker = 0.88 + 0.14 * Math.sin(time * 28) * Math.cos(time * 19);
         flameParticles.color.copy(currentColor);
-        flameParticles.rate = activeSamples.length > 0 ? 180 : 120;
+        flameParticles.rate = activeSamples.length > 0 ? 185 : 125;
         flameParticles.update(dt);
         coreParticles.update(dt);
 
@@ -1124,7 +1195,7 @@ export function createExperiment(vr) {
     };
   }
 
-  // ---- 3. ტუტე მეტალები წყალში ----
+  // ---- 3. ტუტე მეტალები წყალში (Reference-Matched Framed Tank, Oil Dishes, Droplets & Hints) ----
   function buildAlkaliMetals(expRoot) {
     board.setIntro(
       'ტუტე მეტალები წყალში (Alkali Metals)',
@@ -1136,21 +1207,21 @@ export function createExperiment(vr) {
     const tankPos = new THREE.Vector3(-0.06, 0, -0.02);
     const halfX = 0.18;
     const halfZ = 0.11;
-    const tankH = 0.15;
-    const waterH = 0.105;
+    const tankH = 0.16;
+    const waterH = 0.11;
 
     const tankBase = new THREE.Mesh(
-      new THREE.BoxGeometry(halfX * 2 + 0.02, 0.006, halfZ * 2 + 0.02),
+      new THREE.BoxGeometry(halfX * 2 + 0.024, 0.006, halfZ * 2 + 0.024),
       new THREE.MeshLambertMaterial({ color: 0x1e293b })
     );
     tankBase.position.set(tankPos.x, 0.003, tankPos.z);
     expRoot.add(tankBase);
 
     const glassMat = new THREE.MeshPhongMaterial({
-      color: 0xbae6fd,
+      color: 0xdbeafe,
       transparent: true,
-      opacity: 0.30,
-      shininess: 90,
+      opacity: 0.28,
+      shininess: 95,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -1158,10 +1229,27 @@ export function createExperiment(vr) {
     tankWalls.position.set(tankPos.x, tankH * 0.5 + 0.004, tankPos.z);
     expRoot.add(tankWalls);
 
+    const rimMat = new THREE.MeshPhongMaterial({ color: 0xe2e8f0, shininess: 70 });
+    for (const [rx, rz, sx, sz] of [
+      [tankPos.x, tankPos.z - halfZ, halfX * 2 + 0.008, 0.008],
+      [tankPos.x, tankPos.z + halfZ, halfX * 2 + 0.008, 0.008],
+      [tankPos.x - halfX, tankPos.z, 0.008, halfZ * 2 + 0.008],
+      [tankPos.x + halfX, tankPos.z, 0.008, halfZ * 2 + 0.008],
+    ]) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.007, sz), rimMat);
+      rim.position.set(rx, tankH + 0.005, rz);
+      expRoot.add(rim);
+    }
+
+    const waterCard = createTextSprite('წყალი + ფენოლფთალეინი', { color: '#0f172a', fontSize: 22, width: 340, height: 52 });
+    waterCard.rotation.x = -Math.PI / 3;
+    waterCard.position.set(tankPos.x, 0.006, tankPos.z + halfZ + 0.048);
+    expRoot.add(waterCard);
+
     const waterMat = new THREE.MeshLambertMaterial({
       color: new THREE.Color(0.38, 0.72, 0.96),
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.58,
     });
     const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(halfX * 1.96, waterH, halfZ * 1.96), waterMat);
     waterMesh.position.set(tankPos.x, waterH * 0.5 + 0.005, tankPos.z);
@@ -1170,12 +1258,12 @@ export function createExperiment(vr) {
     const zoneMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
     const dropZone = new THREE.Mesh(new THREE.PlaneGeometry((halfX + 0.1) * 2, (halfZ + 0.1) * 2), zoneMat);
     dropZone.rotation.x = -Math.PI / 2;
-    dropZone.position.set(tankPos.x, tankH + 0.006, tankPos.z);
+    dropZone.position.set(tankPos.x, tankH + 0.008, tankPos.z);
     dropZone.visible = false;
     expRoot.add(dropZone);
 
     const sparks = new ParticleEmitter3D(expRoot, {
-      max: 80,
+      max: 85,
       additive: true,
       size: 0.016,
       life: 0.45,
@@ -1205,10 +1293,22 @@ export function createExperiment(vr) {
       color: new THREE.Color(0.92, 0.94, 0.96),
       opacity: 0.42,
     });
+    const droplets = new ParticleEmitter3D(expRoot, {
+      max: 45,
+      additive: false,
+      size: 0.012,
+      life: 0.65,
+      speed: 0.55,
+      spread: 0.65,
+      gravity: 2.2,
+      color: new THREE.Color(0.85, 0.94, 1.0),
+      opacity: 0.85,
+    });
     const reactLight = new THREE.PointLight(0xffaa33, 0, 1.0);
     expRoot.add(reactLight);
 
     let pinkness = 0;
+    let anyDropped = false;
     const activePieces = [];
     const grabbables = [];
 
@@ -1255,6 +1355,7 @@ export function createExperiment(vr) {
             this.root.position.copy(this.homeLocalPos);
             return;
           }
+          anyDropped = true;
           this.state = 'reacting';
           this.root.position.set(
             THREE.MathUtils.clamp(p.x, tankPos.x - halfX + 0.02, tankPos.x + halfX - 0.02),
@@ -1265,6 +1366,7 @@ export function createExperiment(vr) {
           const spd = isSodium ? 0.18 : 0.30;
           this.vel.set(Math.cos(ang) * spd, 0, Math.sin(ang) * spd);
           sparks.emit(20, this.root.position);
+          droplets.emit(16, this.root.position);
           labAudio.setHiss(isSodium ? 0.35 : 0.55);
 
           if (isSodium) {
@@ -1315,12 +1417,21 @@ export function createExperiment(vr) {
       spawnPiece(d.isSodium, d.pos);
     }
 
+    const grabHint = createTextSprite('1. აიღეთ მეტალი', { color: '#0284c7', fontSize: 24, width: 260, height: 52 });
+    grabHint.position.set(0.315, 0.12, 0.13);
+    expRoot.add(grabHint);
+
+    const dropHint = createTextSprite('2. გაუშვით ავზის თავზე', { color: '#059669', fontSize: 24, width: 320, height: 52 });
+    dropHint.position.set(tankPos.x, tankH + 0.08, tankPos.z);
+    dropHint.visible = false;
+    expRoot.add(dropHint);
+
     let flash = 0;
 
     return {
       containers: [],
       grabbables,
-      update(dt) {
+      update(dt, time) {
         let anyHeld = false;
         let anyOver = false;
         let reactingPiece = null;
@@ -1378,6 +1489,7 @@ export function createExperiment(vr) {
               pc.root.visible = false;
               sparks.emit(35, pc.root.position);
               reactFlame.emit(20, pc.root.position);
+              droplets.emit(24, pc.root.position);
               flash = 1.0;
               labAudio.playPop(pc.isSodium ? 0.6 : 0.9);
             }
@@ -1396,6 +1508,12 @@ export function createExperiment(vr) {
         sparks.update(dt);
         reactFlame.update(dt);
         smoke.update(dt);
+        droplets.update(dt);
+
+        grabHint.visible = !anyHeld && !anyDropped;
+        grabHint.position.y = 0.12 + 0.007 * Math.sin(time * 3.5);
+        dropHint.visible = anyHeld;
+        dropHint.position.y = tankH + 0.08 + 0.007 * Math.sin(time * 3.5);
 
         dropZone.visible = anyHeld;
         zoneMat.opacity = anyOver ? 0.6 : 0.32;
@@ -1406,11 +1524,12 @@ export function createExperiment(vr) {
         sparks.dispose();
         reactFlame.dispose();
         smoke.dispose();
+        droplets.dispose();
       },
     };
   }
 
-  // ---- 4. ტესლას კოჭა (Tesla Coil — High-Voltage Lightning & Wireless Neon Tube!) ----
+  // ---- 4. ტესლას კოჭა (Tesla Coil — Untouched) ----
   function buildTeslaCoil(expRoot) {
     board.setIntro(
       'ტესლას კოჭა (მაღალი ძაბვის რეზონანსი)',
@@ -1425,23 +1544,19 @@ export function createExperiment(vr) {
     const matSteel = new THREE.MeshPhongMaterial({ color: 0xe2e8f0, specular: 0xffffff, shininess: 110 });
     const matBrass = new THREE.MeshPhongMaterial({ color: 0xfbbf24, specular: 0xffffff, shininess: 100 });
 
-    // Wooden/slate base
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.024, 0.22), matBase);
     base.position.set(coilPos.x, 0.012, coilPos.z);
     expRoot.add(base);
 
-    // Copper secondary coil tower
     const secondary = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.22, 20), matCopper);
     secondary.position.set(coilPos.x, 0.134, coilPos.z);
     expRoot.add(secondary);
 
-    // Primary helical copper ring at bottom
     const primary = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.005, 10, 24), matCopper);
     primary.rotation.x = Math.PI / 2;
     primary.position.set(coilPos.x, 0.042, coilPos.z);
     expRoot.add(primary);
 
-    // Polished steel toroid top-load terminal
     const toroid = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.016, 14, 28), matSteel);
     toroid.rotation.x = Math.PI / 2;
     toroid.position.set(coilPos.x, 0.255, coilPos.z);
@@ -1449,7 +1564,6 @@ export function createExperiment(vr) {
 
     const terminalWorld = new THREE.Vector3(coilPos.x, 0.255, coilPos.z);
 
-    // Ground brass discharge sphere on left
     const gndPos = new THREE.Vector3(-0.30, 0, -0.02);
     const gndBase = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.014, 16), matBase);
     gndBase.position.set(gndPos.x, 0.007, gndPos.z);
@@ -1463,7 +1577,6 @@ export function createExperiment(vr) {
     gndSphere.position.set(gndPos.x, 0.235, gndPos.z);
     expRoot.add(gndSphere);
 
-    // Power Switch Button on front-left of desk
     let powerOn = true;
     const swBase = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 0.09), matBase);
     swBase.position.set(-0.28, 0.01, 0.16);
@@ -1501,7 +1614,6 @@ export function createExperiment(vr) {
       }
     };
 
-    // Jagged 3D Lightning Arc Lines
     const ARC_SEGMENTS = 12;
     function createLightningArc(colorHex) {
       const geo = new THREE.BufferGeometry();
@@ -1533,7 +1645,6 @@ export function createExperiment(vr) {
     coilLight.position.set(coilPos.x, 0.28, coilPos.z);
     expRoot.add(coilLight);
 
-    // Grabbable Wireless Neon Gas Tube on Front-Right
     const tubeRoot = new THREE.Group();
     const tubeHome = new THREE.Vector3(0.24, 0.02, 0.14);
     tubeRoot.position.copy(tubeHome);
@@ -1587,7 +1698,7 @@ export function createExperiment(vr) {
       containers: [],
       grabbables: [neonGrabbable],
       clickables: [swBtn],
-      update(dt) {
+      update() {
         arcMain.line.visible = powerOn;
         arcGlow.line.visible = powerOn;
 
@@ -1619,7 +1730,6 @@ export function createExperiment(vr) {
           coilLight.intensity = 0;
         }
 
-        // Glow neon gas tube proportionally to proximity to the Tesla coil
         neonGlassMat.emissive.setHex(0xff3b00);
         neonGlassMat.emissiveIntensity = fieldStrength * 1.8;
         neonCoreMat.opacity = 0.06 + fieldStrength * 0.92;
@@ -1727,7 +1837,21 @@ export function createExperiment(vr) {
           heldByHand[side] = null;
         }
         prevPinch[side] = false;
+        fistHoldTime[side] = 0;
+        fistTriggered[side] = false;
         continue;
+      }
+
+      // Hold closed fist + palm up for ~0.45s to cycle between fixed viewpoint stations (normal / closeup / left / right)
+      if (slot.fistPalmUp && !heldByHand[side]) {
+        fistHoldTime[side] += dt;
+        if (fistHoldTime[side] >= 0.45 && !fistTriggered[side]) {
+          fistTriggered[side] = true;
+          vr.cycleFixedStation?.();
+        }
+      } else {
+        fistHoldTime[side] = 0;
+        fistTriggered[side] = false;
       }
 
       const { pinchWorld, rayOrigin, rayDir } = pose;
@@ -1749,7 +1873,6 @@ export function createExperiment(vr) {
         mesh.pointerDot.visible = false;
       }
 
-      // Check hand proximity/pinch on clickable switches (e.g. Tesla Coil power switch)
       if (justPinched && !heldByHand[side] && activeExp?.clickables) {
         for (const sw of activeExp.clickables) {
           if (pinchWorld.distanceTo(sw.getWorldPosition(new THREE.Vector3())) < 0.14) {
@@ -1768,7 +1891,7 @@ export function createExperiment(vr) {
         const localTarget = desk.worldToLocal(pinchWorld.clone());
         localTarget.y = Math.max(0.03, localTarget.y);
 
-        target.root.position.lerp(localTarget, 0.28);
+        target.root.position.lerp(localTarget, 0.36);
 
         let autoPourTilt = 0;
         if (target.isOver && activeExp?.containers) {
@@ -1785,20 +1908,20 @@ export function createExperiment(vr) {
           const indexMcp = slot.points[5];
           const pinkyMcp = slot.points[17];
 
-          // Fixed positive roll direction (matches mirrored webcam & real wrist tilt!)
-          const dx = Math.abs(pinkyMcp.x - indexMcp.x) + 0.035;
+          // Signed horizontal span preserves natural wrist rotation direction when turning hand over
+          const dx = (pinkyMcp.x - indexMcp.x) * hands.aspect;
           const dy = pinkyMcp.y - indexMcp.y;
-          const roll = THREE.MathUtils.clamp(Math.atan2(dy, dx) * 1.15, -1.6, 1.6);
+          const roll = Math.atan2(dy, dx);
 
           const verticalSpan = wrist.y - indexMcp.y;
-          const forwardTilt = THREE.MathUtils.clamp((0.20 - verticalSpan) * 4.5, -0.25, 1.8);
+          const forwardTilt = THREE.MathUtils.clamp((0.20 - verticalSpan) * 4.2, -0.35, 1.8);
 
           const basePitch = target.holdStyle === 'wand' ? -0.45 : 0;
-          const combinedRoll = autoPourTilt !== 0 ? -autoPourTilt : roll;
+          const combinedRoll = autoPourTilt !== 0 ? autoPourTilt : -roll * 0.85;
           const targetQuat = new THREE.Quaternion().setFromEuler(
             new THREE.Euler(basePitch - forwardTilt, 0, combinedRoll, 'YXZ')
           );
-          target.root.quaternion.slerp(targetQuat, 0.30);
+          target.root.quaternion.slerp(targetQuat, 0.35);
         }
         continue;
       }
@@ -1832,7 +1955,8 @@ export function createExperiment(vr) {
     group,
     setMode() { },
     enter() {
-      vr.scene.background = new THREE.Color('#9eb3c9');
+      vr.scene.background = new THREE.Color('#e2ecf5');
+      vr.applyStation('normal');
       selectExperiment(0);
     },
     leave() {

@@ -1,4 +1,4 @@
-// js/room.js — Balanced-Contrast Modern Daylight Science Laboratory
+// js/room.js — Bright White Daylight Science Laboratory with Realistic Architecture & Props
 import * as THREE from '../vendor/three.module.min.js';
 
 export function buildRoom(scene) {
@@ -6,33 +6,33 @@ export function buildRoom(scene) {
   room.visible = false;
   scene.add(room);
 
-  // Balanced studio lab lighting (prevents white blowout while keeping the room bright)
-  const hemi = new THREE.HemisphereLight(0xf8fafc, 0x64748b, 0.72);
+  // Bright white clinical lab illumination
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.05);
   room.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 0.78);
-  keyLight.position.set(1.6, 3.2, 1.8);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.92);
+  keyLight.position.set(1.5, 3.4, 1.8);
   room.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.35);
-  rimLight.position.set(-2.0, 2.2, -1.2);
-  room.add(rimLight);
+  const fillLight = new THREE.DirectionalLight(0xf0f9ff, 0.52);
+  fillLight.position.set(-2.0, 2.5, 1.0);
+  room.add(fillLight);
 
-  // Medium slate-grey tiled laboratory floor
+  // Light clean laboratory floor with tile grid
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(9, 9),
-    new THREE.MeshLambertMaterial({ color: 0x64748b })
+    new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
   );
   floor.rotation.x = -Math.PI / 2;
   room.add(floor);
 
-  const grid = new THREE.GridHelper(9, 18, 0x334155, 0x475569);
+  const grid = new THREE.GridHelper(9, 18, 0x94a3b8, 0xcbd5e1);
   grid.position.y = 0.002;
   room.add(grid);
 
-  // Cool architectural slate-blue walls for crisp contrast against white/glass lab gear
-  const backWallMat = new THREE.MeshLambertMaterial({ color: 0xb8c7d9, side: THREE.DoubleSide });
-  const sideWallMat = new THREE.MeshLambertMaterial({ color: 0xc5d3e3, side: THREE.DoubleSide });
+  // Bright white architectural walls
+  const backWallMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+  const sideWallMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9, side: THREE.DoubleSide });
 
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.6), backWallMat);
   backWall.position.set(0, 1.8, -2.35);
@@ -48,23 +48,22 @@ export function buildRoom(scene) {
   rightWall.position.set(3.3, 1.8, 0);
   room.add(rightWall);
 
-  // Dark baseboards along walls for depth separation
-  const trimMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const backTrim = new THREE.Mesh(new THREE.BoxGeometry(9, 0.12, 0.04), trimMat);
-  backTrim.position.set(0, 0.06, -2.33);
+  const trimMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+  const backTrim = new THREE.Mesh(new THREE.BoxGeometry(9, 0.10, 0.04), trimMat);
+  backTrim.position.set(0, 0.05, -2.33);
   room.add(backTrim);
 
-  // Ceiling with distinct dark-framed LED light panels
+  // White ceiling with overhead LED light fixtures
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(9, 9),
-    new THREE.MeshLambertMaterial({ color: 0x94a3b8, side: THREE.DoubleSide })
+    new THREE.MeshLambertMaterial({ color: 0xf8fafc, side: THREE.DoubleSide })
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = 3.1;
   room.add(ceiling);
 
-  const panelFrameMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const panelGlowMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const panelFrameMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+  const panelGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   for (const px of [-1.4, 0, 1.4]) {
     for (const pz of [-1.4, -0.3, 0.8]) {
       const frame = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.03, 0.72), panelFrameMat);
@@ -78,13 +77,14 @@ export function buildRoom(scene) {
     }
   }
 
-  // Upper Frosted-Glass Wall Cabinets with Dark Slate Frames
-  const cabBodyMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+  // White glass-front laboratory cabinets + safety signage strip
+  const cabBodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const cabFrameMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
   const cabGlassMat = new THREE.MeshPhongMaterial({
-    color: 0x7dd3fc,
+    color: 0xbae6fd,
     transparent: true,
-    opacity: 0.48,
-    shininess: 80,
+    opacity: 0.42,
+    shininess: 90,
   });
 
   for (let i = -2; i <= 2; i++) {
@@ -107,7 +107,7 @@ export function buildRoom(scene) {
       glass.position.set(side * 2.95, 2.15, z);
       room.add(glass);
 
-      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.82, 0.96), new THREE.MeshLambertMaterial({ color: 0x64748b }));
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.82, 0.96), cabFrameMat);
       lower.position.set(side * 3.0, 0.41, z);
       room.add(lower);
     }

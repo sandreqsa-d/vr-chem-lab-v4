@@ -1,4 +1,4 @@
-// js/vr.js — Wide-FOV Stereo Renderer, Gaze Reticle, FPS Counter & Step-Impulse Walking
+// js/vr.js — Fixed-Station Viewpoint (No Room Roaming), Head/Gyro Look, Smooth Station Transitions & FPS Metrics
 import * as THREE from '../vendor/three.module.min.js';
 
 function createStereoBarrelMaterial() {
@@ -42,37 +42,65 @@ function createStereoBarrelMaterial() {
   });
 }
 
+// Fixed viewpoints close to the workbench: no free-roaming around the room
+const STATION_PRESETS = {
+  normal:  { pos: new THREE.Vector3(0.00, 1.44, 0.14), yaw: 0.00,  pitch: -0.34, label: 'Fixed Position: Table (Normal)' },
+  closeup: { pos: new THREE.Vector3(0.00, 1.30, -0.06), yaw: 0.00, pitch: -0.26, label: 'Fixed Position: Close-Up' },
+  left:    { pos: new THREE.Vector3(-0.46, 1.44, 0.08), yaw: -0.46, pitch: -0.32, label: 'Fixed Position: Left' },
+  right:   { pos: new THREE.Vector3(0.46, 1.44, 0.08), yaw: 0.46,  pitch: -0.32, label: 'Fixed Position: Right' },
+};
+const STATION_ORDER = ['normal', 'closeup', 'left', 'right'];
+
 export function createVR() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.04;
   document.body.prepend(renderer.domElement);
 
   const fpsBadge = document.createElement('div');
   fpsBadge.id = 'fpsCounter';
   fpsBadge.style.cssText =
     'position:fixed;top:10px;left:10px;z-index:9999;padding:4px 9px;border-radius:6px;' +
-    'background:rgba(8,13,23,0.78);border:1px solid rgba(56,189,248,0.45);color:#34d399;' +
+    'background:rgba(8,13,23,0.82);border:1px solid rgba(56,189,248,0.45);color:#34d399;' +
     'font:700 12px/1.2 monospace;pointer-events:none;user-select:none;';
-  fpsBadge.textContent = 'FPS: --';
+  fpsBadge.textContent = 'FPS: -- | 0.0 ms';
   document.body.appendChild(fpsBadge);
+
+  const stationBadge = document.createElement('div');
+  stationBadge.style.cssText =
+    'position:fixed;top:42px;left:10px;z-index:9999;padding:4px 10px;border-radius:6px;' +
+    'background:rgba(8,13,23,0.84);border:1px solid rgba(251,191,36,0.55);color:#fde047;' +
+    'font:700 12px/1.2 system-ui,sans-serif;pointer-events:none;opacity:0;transition:opacity 0.2s;';
+  document.body.appendChild(stationBadge);
 
   let fpsFrames = 0;
   let fpsLastTime = performance.now();
+  let frameTimeAccum = 0;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#9eb3c9');
+  scene.background = new THREE.Color('#e2ecf5');
 
-  // Wide 90° FOV + natural arm-distance stance so the entire table & menu fit in one view
-  const START_POS = new THREE.Vector3(0, 1.50, 0.28);
+  let stationIdx = 0;
+  const targetStationPos = STATION_PRESETS.normal.pos.clone();
   const head = new THREE.PerspectiveCamera(90, innerWidth / innerHeight, 0.04, 35);
-  head.position.copy(START_POS);
+  head.position.copy(targetStationPos);
   head.rotation.order = 'YXZ';
   scene.add(head);
 
-  // Subtle center gaze dot & radial progress ring attached to head camera
+  // Subtle floor ring under the fixed standing station (shows fixed position, does not roam)
+  const footMarker = new THREE.Group();
+  footMarker.position.set(targetStationPos.x, 0.004, targetStationPos.z);
+  scene.add(footMarker);
+
+  const ringMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.20, 0.23, 32),
+    new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+  );
+  ringMesh.rotation.x = -Math.PI / 2;
+  footMarker.add(ringMesh);
+
   const gazeGroup = new THREE.Group();
   gazeGroup.position.set(0, 0, -0.45);
   head.add(gazeGroup);
@@ -136,19 +164,44 @@ export function createVR() {
   }
   resizeTargets();
 
-  const look = { yaw: 0, pitch: -0.36 };
+  const look = { yaw: 0, pitch: -0.34 };
   let gyroYawOffset = null;
   let rawAlpha = 0, rawBeta = 0, rawGamma = 0;
   let hasGyro = false;
 
+  // Keep moveInput object on vr for compatibility, but do not allow free roaming
   const moveInput = { forward: 0, right: 0 };
-  const keys = {};
-  window.addEventListener('keydown', (e) => { keys[e.code] = true; });
-  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
+  let badgeTimeout = null;
+  function flashStationBadge(text) {
+    stationBadge.textContent = text;
+    stationBadge.style.opacity = '1';
+    clearTimeout(badgeTimeout);
+    badgeTimeout = setTimeout(() => {
+      stationBadge.style.opacity = '0';
+    }, 1800);
+  }
+
+  function applyStation(name) {
+    const preset = STATION_PRESETS[name] || STATION_PRESETS.normal;
+    stationIdx = Math.max(0, STATION_ORDER.indexOf(name));
+    targetStationPos.copy(preset.pos);
+    look.yaw = preset.yaw;
+    look.pitch = preset.pitch;
+    if (hasGyro) gyroYawOffset = rawAlpha;
+    flashStationBadge(preset.label);
+  }
+
+  function cycleFixedStation() {
+    stationIdx = (stationIdx + 1) % STATION_ORDER.length;
+    applyStation(STATION_ORDER[stationIdx]);
+    return STATION_ORDER[stationIdx];
+  }
+
+  // Dragging with pointer looks around from the fixed station (never translates across the room)
   let dragging = false, lastX = 0, lastY = 0;
   renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (e.button === 2 || e.shiftKey) {
+    if (e.button === 2 || e.shiftKey || !state.stereo) {
       dragging = true;
       lastX = e.clientX;
       lastY = e.clientY;
@@ -156,8 +209,8 @@ export function createVR() {
   });
   window.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    look.yaw -= (e.clientX - lastX) * 0.004;
-    look.pitch = THREE.MathUtils.clamp(look.pitch - (e.clientY - lastY) * 0.004, -1.35, 1.25);
+    look.yaw = THREE.MathUtils.clamp(look.yaw - (e.clientX - lastX) * 0.004, -1.35, 1.35);
+    look.pitch = THREE.MathUtils.clamp(look.pitch - (e.clientY - lastY) * 0.004, -1.25, 1.15);
     lastX = e.clientX;
     lastY = e.clientY;
   });
@@ -177,58 +230,21 @@ export function createVR() {
     rawGamma = THREE.MathUtils.degToRad(e.gamma || 0);
   });
 
-  // Real-life step walking (head tilt does NOT move)
-  let stepMomentum = 0;
-  let lastStepTime = 0;
-  let lastVertAcc = 0;
-
-  window.addEventListener('devicemotion', (e) => {
-    const lin = e.acceleration;
-    const accG = e.accelerationIncludingGravity;
-    const now = performance.now();
-
-    if (lin && (lin.x !== null || lin.y !== null || lin.z !== null)) {
-      const mag = Math.hypot(lin.x || 0, lin.y || 0, lin.z || 0);
-      if (mag > 1.45 && mag < 14.0 && now - lastStepTime > 340) {
-        lastStepTime = now;
-        stepMomentum = Math.min(1.1, stepMomentum + 0.42);
-      }
-    } else if (accG) {
-      const total = Math.hypot(accG.x || 0, accG.y || 0, accG.z || 0);
-      const delta = Math.abs(total - lastVertAcc);
-      lastVertAcc = total;
-      if (delta > 1.8 && now - lastStepTime > 360) {
-        lastStepTime = now;
-        stepMomentum = Math.min(1.0, stepMomentum + 0.38);
-      }
-    }
-  });
-
   function recenter() {
-    head.position.copy(START_POS);
-    look.yaw = 0;
-    look.pitch = -0.36;
-    stepMomentum = 0;
-    if (hasGyro) gyroYawOffset = rawAlpha;
+    applyStation('normal');
+    head.position.copy(targetStationPos);
   }
 
   function setCameraPreset(preset) {
-    if (preset === 'bench') {
-      head.position.set(0, 1.50, 0.28);
-      look.yaw = 0;
-      look.pitch = -0.36;
-    } else if (preset === 'closeup') {
-      head.position.set(0, 1.32, 0.04);
-      look.yaw = 0;
-      look.pitch = -0.28;
-    } else if (preset === 'side') {
-      head.position.set(0.62, 1.48, 0.16);
-      look.yaw = 0.65;
-      look.pitch = -0.32;
-    }
+    if (preset === 'bench' || preset === 'front') applyStation('normal');
+    else if (preset === 'closeup') applyStation('closeup');
+    else if (preset === 'left' || preset === 'side') applyStation('left');
+    else if (preset === 'right') applyStation('right');
+    else applyStation('normal');
   }
 
   function updateHead(dt) {
+    // Only viewpoint rotation (head/gyro or drag look) and smooth transition between fixed stations
     if (hasGyro) {
       if (gyroYawOffset === null) gyroYawOffset = rawAlpha;
       const screenAngle = THREE.MathUtils.degToRad(screen.orientation?.angle || window.orientation || 0);
@@ -241,27 +257,8 @@ export function createVR() {
       head.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
     }
 
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(head.quaternion);
-    fwd.y = 0;
-    if (fwd.lengthSq() > 1e-6) fwd.normalize();
-    else fwd.set(0, 0, -1);
-
-    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-    stepMomentum = Math.max(0, stepMomentum - dt * 1.45);
-
-    let moveF = moveInput.forward + stepMomentum;
-    let moveR = moveInput.right;
-    if (keys['KeyW'] || keys['ArrowUp']) moveF += 1;
-    if (keys['KeyS'] || keys['ArrowDown']) moveF -= 1;
-    if (keys['KeyD'] || keys['ArrowRight']) moveR += 1;
-    if (keys['KeyA'] || keys['ArrowLeft']) moveR -= 1;
-
-    const speed = 1.15;
-    head.position.addScaledVector(fwd, moveF * speed * dt);
-    head.position.addScaledVector(right, moveR * speed * dt);
-
-    head.position.x = THREE.MathUtils.clamp(head.position.x, -1.6, 1.6);
-    head.position.z = THREE.MathUtils.clamp(head.position.z, -0.25, 1.8);
+    head.position.lerp(targetStationPos, 1 - Math.exp(-9 * dt));
+    footMarker.position.set(head.position.x, 0.004, head.position.z);
   }
 
   function setGazeProgress(progress) {
@@ -277,20 +274,23 @@ export function createVR() {
 
   function updateGaze() {}
 
-  function tickFPS() {
+  function tickFPS(renderMs) {
     fpsFrames++;
+    frameTimeAccum += renderMs;
     const now = performance.now();
     if (now - fpsLastTime >= 400) {
       const fps = Math.round((fpsFrames * 1000) / (now - fpsLastTime));
-      fpsBadge.textContent = `FPS: ${fps}`;
+      const avgMs = (frameTimeAccum / fpsFrames).toFixed(1);
+      fpsBadge.textContent = `FPS: ${fps} | ${avgMs} ms`;
       fpsBadge.style.color = fps >= 45 ? '#34d399' : fps >= 28 ? '#fbbf24' : '#f87171';
       fpsFrames = 0;
+      frameTimeAccum = 0;
       fpsLastTime = now;
     }
   }
 
   function render() {
-    tickFPS();
+    const t0 = performance.now();
 
     if (!state.stereo) {
       head.aspect = innerWidth / innerHeight;
@@ -299,6 +299,7 @@ export function createVR() {
       renderer.setViewport(0, 0, innerWidth, innerHeight);
       renderer.setScissorTest(false);
       renderer.render(scene, head);
+      tickFPS(performance.now() - t0);
       return;
     }
 
@@ -342,6 +343,7 @@ export function createVR() {
     renderer.render(postScene, postCam);
 
     renderer.setScissorTest(false);
+    tickFPS(performance.now() - t0);
   }
 
   window.addEventListener('resize', () => {
@@ -359,6 +361,8 @@ export function createVR() {
     adjustConvergence,
     recenter,
     setCameraPreset,
+    applyStation,
+    cycleFixedStation,
     setGazeProgress,
     updateHead,
     updateGaze,
