@@ -1,4 +1,4 @@
-// js/containers.js — High-FPS Single-Pass Borosilicate Containers, Tilted Meniscus & Auto-Pour
+// js/containers.js — Crash-Free, High-FPS Borosilicate Containers, Tilted Meniscus & Cached Foam Pool
 import * as THREE from '../vendor/three.module.min.js';
 import { ChemicalMix } from './chemicalMix.js';
 
@@ -14,15 +14,15 @@ function makeLabelTexture(text) {
   canvas.height = 64;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 256, 64);
-  ctx.fillStyle = 'rgba(10, 18, 34, 0.78)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
   ctx.beginPath();
   ctx.roundRect(12, 8, 232, 48, 12);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 21px system-ui, sans-serif';
+  ctx.font = '700 20px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 128, 33);
@@ -74,16 +74,25 @@ export class FoamSystem {
     parent.add(this.group);
     this.blobs = [];
     this.geo = new THREE.IcosahedronGeometry(1, 0);
+    this._matCache = new Map();
+  }
+
+  _getMaterial(color) {
+    const hex = color.getHex();
+    let mat = this._matCache.get(hex);
+    if (!mat) {
+      mat = new THREE.MeshLambertMaterial({ color: hex });
+      this._matCache.set(hex, mat);
+    }
+    return mat;
   }
 
   emit(pos, dir, speed, radius, color) {
-    if (this.blobs.length > 180) {
+    if (this.blobs.length >= 140) {
       const old = this.blobs.shift();
       this.group.remove(old.mesh);
-      old.mesh.material.dispose();
     }
-    const mat = new THREE.MeshLambertMaterial({ color });
-    const mesh = new THREE.Mesh(this.geo, mat);
+    const mesh = new THREE.Mesh(this.geo, this._getMaterial(color));
     mesh.position.copy(pos);
     mesh.scale.setScalar(radius * 0.55);
     this.group.add(mesh);
@@ -100,7 +109,7 @@ export class FoamSystem {
       radius,
       grow: 0,
       resting: false,
-      floorY: 0.805,
+      floorY: 0.808,
     });
   }
 
@@ -116,9 +125,9 @@ export class FoamSystem {
       b.vel.multiplyScalar(Math.max(0, 1 - 1.6 * dt));
       b.mesh.position.addScaledVector(b.vel, dt);
 
-      const rFromCenter = Math.hypot(b.mesh.position.x, b.mesh.position.z - 0.05);
-      const moundBump = Math.max(0, 0.055 * (1 - rFromCenter / 0.24));
-      const floor = b.floorY + b.radius * 0.75 + moundBump;
+      const rFromCenter = Math.hypot(b.mesh.position.x, b.mesh.position.z + 0.56);
+      const moundBump = Math.max(0, 0.05 * (1 - rFromCenter / 0.24));
+      const floor = b.floorY + b.radius * 0.72 + moundBump;
       if (b.mesh.position.y <= floor) {
         b.mesh.position.y = floor;
         b.resting = true;
@@ -129,7 +138,6 @@ export class FoamSystem {
   clear() {
     for (const b of this.blobs) {
       this.group.remove(b.mesh);
-      b.mesh.material.dispose();
     }
     this.blobs.length = 0;
   }
@@ -137,6 +145,8 @@ export class FoamSystem {
   dispose() {
     this.clear();
     this.geo.dispose();
+    for (const mat of this._matCache.values()) mat.dispose();
+    this._matCache.clear();
   }
 }
 
@@ -187,14 +197,13 @@ export class LabContainer {
   _buildVisuals() {
     const spec = this.spec;
 
-    // Fast single-pass specular glass (no multi-pass transmission overhead!)
     const glassGeo = buildOpenGlassGeometry(spec);
     this.glassMat = new THREE.MeshPhongMaterial({
-      color: new THREE.Color(0.84, 0.94, 1.0),
+      color: new THREE.Color(0.75, 0.90, 0.98),
       specular: new THREE.Color(1, 1, 1),
-      shininess: 95,
+      shininess: 100,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.34,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -203,7 +212,7 @@ export class LabContainer {
     this.root.add(this.glassMesh);
 
     if (spec.marks > 0) {
-      const markMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+      const markMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
       for (let m = 1; m <= spec.marks; m++) {
         const y = -spec.length * 0.5 + (spec.length * 0.88 * m) / (spec.marks + 1);
         const major = m % 2 === 0;
@@ -219,9 +228,9 @@ export class LabContainer {
     this.clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 10);
     const liqGeo = new THREE.CylinderGeometry(spec.radius * 0.95, spec.radius * 0.95, spec.length * 0.98, 20);
     this.liquidMat = new THREE.MeshLambertMaterial({
-      color: new THREE.Color(0.75, 0.88, 1.0),
+      color: new THREE.Color(0.55, 0.82, 0.98),
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.65,
       clippingPlanes: [this.clipPlane],
       side: THREE.DoubleSide,
     });
@@ -247,12 +256,11 @@ export class LabContainer {
     labelMesh.rotation.y = Math.PI;
     this.root.add(labelMesh);
 
-    // Reusable stream cylinder (scaled & positioned each frame without recreating geometry)
     const streamGeo = new THREE.CylinderGeometry(0.0022, 0.0016, 1, 6);
     this.streamMat = new THREE.MeshBasicMaterial({
-      color: 0x93c5fd,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.85,
     });
     this.streamMesh = new THREE.Mesh(streamGeo, this.streamMat);
     this.streamMesh.visible = false;
@@ -292,7 +300,7 @@ export class LabContainer {
 
   receive(liquid) {
     if (!this._incoming) this._incoming = liquid;
-    else _incoming.add(liquid);
+    else this._incoming.add(liquid);
   }
 
   beginHold() {
@@ -339,14 +347,14 @@ export class LabContainer {
     }
 
     if (this.isHeld) {
-      this.glassMat.color.setRGB(0.25, 0.95, 0.55);
-      this.glassMat.opacity = 0.44;
+      this.glassMat.color.setRGB(0.15, 0.85, 0.50);
+      this.glassMat.opacity = 0.48;
     } else if (this.isHovered) {
-      this.glassMat.color.setRGB(1.0, 0.86, 0.25);
-      this.glassMat.opacity = 0.38;
+      this.glassMat.color.setRGB(0.95, 0.78, 0.15);
+      this.glassMat.opacity = 0.42;
     } else {
-      this.glassMat.color.setRGB(0.84, 0.94, 1.0);
-      this.glassMat.opacity = 0.28;
+      this.glassMat.color.setRGB(0.75, 0.90, 0.98);
+      this.glassMat.opacity = 0.34;
     }
 
     this._updateLiquidVisual();
@@ -374,7 +382,7 @@ export class LabContainer {
 
     const vis = this.mix.getLiquidVisual();
     this.liquidMat.color.copy(vis.color);
-    this.liquidMat.opacity = vis.opacity;
+    this.liquidMat.opacity = Math.max(0.55, vis.opacity);
     this.streamMat.color.copy(vis.color);
 
     const fillFrac = THREE.MathUtils.clamp(this.mix.VolumeML / this.capacityML, 0.02, 0.98);
@@ -536,7 +544,7 @@ export class LabContainer {
     const fillFrac = THREE.MathUtils.clamp(this.mix.VolumeML / this.capacityML, 0.02, 0.98);
     const bottom = -this.spec.length * 0.5 + this.spec.length * fillFrac;
     const height = Math.max(0, (top - bottom) * this._fill);
-    const each = height / _fillSegments.length;
+    const each = height / this._fillSegments.length;
 
     for (let i = 0; i < this._fillSegments.length; i++) {
       const seg = this._fillSegments[i];
@@ -551,15 +559,15 @@ export class LabContainer {
     const canvas = this._labelTex.image;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, 256, 64);
-    ctx.fillStyle = 'rgba(10, 18, 34, 0.78)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
     ctx.beginPath();
     ctx.roundRect(12, 8, 232, 48, 12);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 21px system-ui, sans-serif';
+    ctx.font = '700 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 128, 33);

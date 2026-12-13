@@ -63,9 +63,9 @@ try {
   if ($('btnFullscreen')) {
     $('btnFullscreen').onclick = () => {
       if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+        document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => { });
       } else {
-        document.exitFullscreen?.().catch(() => {});
+        document.exitFullscreen?.().catch(() => { });
       }
     };
   }
@@ -85,8 +85,8 @@ try {
       if (headset) {
         const el = document.documentElement;
         const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-        reqFs?.call(el, { navigationUI: 'hide' })?.catch(() => {});
-        screen.orientation?.lock?.('landscape').catch(() => {});
+        reqFs?.call(el, { navigationUI: 'hide' })?.catch(() => { });
+        screen.orientation?.lock?.('landscape').catch(() => { });
       }
 
       if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
@@ -94,16 +94,16 @@ try {
           if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') {
             $('note').textContent = 'Motion access denied: drag screen to look around.';
           }
-        } catch {}
+        } catch { }
       }
       if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
         try {
           await DeviceMotionEvent.requestPermission();
-        } catch {}
+        } catch { }
       }
 
       room.visible = true;
-      vr.scene.background = new THREE.Color('#cfd8e3');
+      vr.scene.background = new THREE.Color('#dbe6f2');
       hands.start(headset);
 
       Object.assign(vr.state, {
@@ -121,7 +121,7 @@ try {
 
       try {
         wakeLock = await navigator.wakeLock?.request('screen');
-      } catch {}
+      } catch { }
 
       $('start').style.display = 'none';
       vr.recenter();
@@ -144,9 +144,9 @@ try {
     $('vrHud').style.display = 'none';
     vr.moveInput.forward = 0;
     vr.moveInput.right = 0;
-    wakeLock?.release().catch(() => {});
+    wakeLock?.release().catch(() => { });
     wakeLock = null;
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
     $('start').style.display = 'flex';
     $('note').textContent = message;
   }

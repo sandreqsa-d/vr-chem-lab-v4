@@ -1,4 +1,4 @@
-// js/vr.js — Optimized Stereo Renderer, Real-Time FPS Counter & Step-Impulse Walking
+// js/vr.js — Wide-FOV Stereo Renderer, Gaze Reticle, FPS Counter & Step-Impulse Walking
 import * as THREE from '../vendor/three.module.min.js';
 
 function createStereoBarrelMaterial() {
@@ -6,9 +6,9 @@ function createStereoBarrelMaterial() {
     uniforms: {
       tDiffuse: { value: null },
       eyeOffset: { value: new THREE.Vector2(0, 0) },
-      k1: { value: 0.16 },
-      k2: { value: 0.04 },
-      scale: { value: 0.90 },
+      k1: { value: 0.14 },
+      k2: { value: 0.03 },
+      scale: { value: 0.92 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -47,10 +47,9 @@ export function createVR() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.05;
   document.body.prepend(renderer.domElement);
 
-  // Live FPS Counter Badge
   const fpsBadge = document.createElement('div');
   fpsBadge.id = 'fpsCounter';
   fpsBadge.style.cssText =
@@ -64,16 +63,41 @@ export function createVR() {
   let fpsLastTime = performance.now();
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#080d17');
+  scene.background = new THREE.Color('#9eb3c9');
 
-  const START_POS = new THREE.Vector3(0, 1.44, 0.14);
-  const head = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.04, 35);
+  // Wide 90° FOV + natural arm-distance stance so the entire table & menu fit in one view
+  const START_POS = new THREE.Vector3(0, 1.50, 0.28);
+  const head = new THREE.PerspectiveCamera(90, innerWidth / innerHeight, 0.04, 35);
   head.position.copy(START_POS);
   head.rotation.order = 'YXZ';
   scene.add(head);
 
-  const leftEye = new THREE.PerspectiveCamera(76, (innerWidth * 0.5) / innerHeight, 0.04, 35);
-  const rightEye = new THREE.PerspectiveCamera(76, (innerWidth * 0.5) / innerHeight, 0.04, 35);
+  // Subtle center gaze dot & radial progress ring attached to head camera
+  const gazeGroup = new THREE.Group();
+  gazeGroup.position.set(0, 0, -0.45);
+  head.add(gazeGroup);
+
+  const gazeDot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0028, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false })
+  );
+  gazeDot.renderOrder = 10;
+  gazeGroup.add(gazeDot);
+
+  const gazeRingMat = new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthTest: false,
+  });
+  const gazeRing = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.0095, 28), gazeRingMat);
+  gazeRing.renderOrder = 10;
+  gazeRing.visible = false;
+  gazeGroup.add(gazeRing);
+
+  const leftEye = new THREE.PerspectiveCamera(94, (innerWidth * 0.5) / innerHeight, 0.04, 35);
+  const rightEye = new THREE.PerspectiveCamera(94, (innerWidth * 0.5) / innerHeight, 0.04, 35);
 
   const state = {
     ar: false,
@@ -112,7 +136,7 @@ export function createVR() {
   }
   resizeTargets();
 
-  const look = { yaw: 0, pitch: -0.34 };
+  const look = { yaw: 0, pitch: -0.36 };
   let gyroYawOffset = null;
   let rawAlpha = 0, rawBeta = 0, rawGamma = 0;
   let hasGyro = false;
@@ -153,7 +177,7 @@ export function createVR() {
     rawGamma = THREE.MathUtils.degToRad(e.gamma || 0);
   });
 
-  // Step-impulse walking (head tilt does NOT move)
+  // Real-life step walking (head tilt does NOT move)
   let stepMomentum = 0;
   let lastStepTime = 0;
   let lastVertAcc = 0;
@@ -183,22 +207,22 @@ export function createVR() {
   function recenter() {
     head.position.copy(START_POS);
     look.yaw = 0;
-    look.pitch = -0.34;
+    look.pitch = -0.36;
     stepMomentum = 0;
     if (hasGyro) gyroYawOffset = rawAlpha;
   }
 
   function setCameraPreset(preset) {
     if (preset === 'bench') {
-      head.position.set(0, 1.44, 0.14);
+      head.position.set(0, 1.50, 0.28);
       look.yaw = 0;
       look.pitch = -0.36;
     } else if (preset === 'closeup') {
-      head.position.set(0, 1.24, -0.08);
+      head.position.set(0, 1.32, 0.04);
       look.yaw = 0;
       look.pitch = -0.28;
     } else if (preset === 'side') {
-      head.position.set(0.55, 1.42, 0.05);
+      head.position.set(0.62, 1.48, 0.16);
       look.yaw = 0.65;
       look.pitch = -0.32;
     }
@@ -238,6 +262,17 @@ export function createVR() {
 
     head.position.x = THREE.MathUtils.clamp(head.position.x, -1.6, 1.6);
     head.position.z = THREE.MathUtils.clamp(head.position.z, -0.25, 1.8);
+  }
+
+  function setGazeProgress(progress) {
+    if (progress > 0.02) {
+      gazeRing.visible = true;
+      gazeRing.scale.setScalar(0.65 + progress * 0.9);
+      gazeDot.material.color.setHex(0x10b981);
+    } else {
+      gazeRing.visible = false;
+      gazeDot.material.color.setHex(0xffffff);
+    }
   }
 
   function updateGaze() {}
@@ -324,6 +359,7 @@ export function createVR() {
     adjustConvergence,
     recenter,
     setCameraPreset,
+    setGazeProgress,
     updateHead,
     updateGaze,
     render,
