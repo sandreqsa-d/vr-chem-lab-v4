@@ -1,4 +1,4 @@
-// js/experiment.js — Fixed Pointing Ray Direction, Left-Side Switching Tablet, 3s Fist Station Cycle & C#-Styled Exp 1-3 + Tesla Coil #4
+// js/experiment.js — Natural Mid-Reach Depth, Direct Fingertip Button Clicks, Guided Auto-Tilt Toothpaste & Tesla Coil #4
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -6,7 +6,6 @@ import { ContainerSpec, LabContainer, FoamSystem } from './containers.js';
 import { labAudio } from './labAudio.js';
 
 const TABLE_Y = 0.80;
-const FIST_HOLD_SECONDS = 3.0;
 
 const FINGER_CHAINS = [
   [0, 1, 2, 3, 4],
@@ -110,7 +109,7 @@ class SculptedDarkHand3D {
     ]);
     this.pointerLine = new THREE.Line(
       rayGeo,
-      new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.55 })
+      new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.45 })
     );
     this.group.add(this.pointerLine);
 
@@ -137,10 +136,7 @@ class SculptedDarkHand3D {
     this.group.visible = true;
     cam.updateMatrixWorld();
 
-    if (slot.fistPalmUp) {
-      this.skinMat.color.setHex(0xf59e0b);
-      this.pointerDot.material.color.setHex(0xf59e0b);
-    } else if (slot.pinch) {
+    if (slot.pinch) {
       this.skinMat.color.setHex(0x10b981);
       this.pointerDot.material.color.setHex(0x10b981);
     } else {
@@ -148,10 +144,11 @@ class SculptedDarkHand3D {
       this.pointerDot.material.color.setHex(0x0284c7);
     }
 
+    // Half-extended arm (depth ~0.5) lands ~0.58m out so reaching the beaker feels natural
     const lm0 = slot.points[0];
-    const reach = THREE.MathUtils.lerp(0.86, 0.34, THREE.MathUtils.clamp(slot.depth, 0, 1));
-    const vx = (lm0.x - 0.5) * 2.65 * hands.tanX() * reach;
-    const vy = (0.5 - lm0.y) * 2.35 * hands.tanY() * reach;
+    const reach = THREE.MathUtils.lerp(0.76, 0.42, THREE.MathUtils.clamp(slot.depth, 0, 1));
+    const vx = (lm0.x - 0.5) * 2.55 * hands.tanX() * reach;
+    const vy = (0.5 - lm0.y) * 2.25 * hands.tanY() * reach;
     const targetWrist = new THREE.Vector3(vx, vy, -reach).applyMatrix4(cam.matrixWorld);
     targetWrist.y = Math.max(TABLE_Y + 0.025, targetWrist.y);
 
@@ -616,8 +613,14 @@ export function createExperiment(vr) {
 
   const heldByHand = { Left: null, Right: null };
   const prevPinch = { Left: false, Right: false };
-  const fistHoldTime = { Left: 0, Right: 0 };
-  const fistTriggered = { Left: false, Right: false };
+  const buttonCooldown = new WeakMap();
+
+  function triggerNavButton(btn, nowSec) {
+    const lastHit = buttonCooldown.get(btn) || 0;
+    if (nowSec - lastHit < 0.45) return;
+    buttonCooldown.set(btn, nowSec);
+    btn.userData.onSelect?.();
+  }
 
   // Tilted tablet on the left side facing toward you
   const navBar = new THREE.Group();
@@ -687,7 +690,7 @@ export function createExperiment(vr) {
 
     const btnHits = raycaster.intersectObjects(navButtons, false);
     if (btnHits.length > 0) {
-      btnHits[0].object.userData.onSelect?.();
+      triggerNavButton(btnHits[0].object, performance.now() / 1000);
       return;
     }
 
@@ -787,13 +790,11 @@ export function createExperiment(vr) {
     }
   }
 
-  // ---- 1. სპილოს კბილის პასტა ----
+  // ---- 1. სპილოს კბილის პასტა (Guided Glide & Half-Tilt Pour Assist) ----
   function buildToothpaste(expRoot) {
     board.setIntro(
-      'სპილოს კბილის პასტა (Elephant Toothpaste)',
-      '1. აიღეთ კალიუმის იოდიდის (KI კატალიზატორი) ჭიქა.\n' +
-      '2. მიიტანეთ მაღალი ცილინდრის მწვანე რგოლთან და დახარეთ ჩასასხმელად.\n\n' +
-      'ცილინდრში ასხია 30% H2O2, საპონი და ფერადი ზოლები. დააკვირდით ეგზოთერმულ ამოფრქვევას!'
+      'სპილოს კბილის პასტა',
+      'აიღეთ KI კატალიზატორის ჭიქა და მიიტანეთ ცილინდრთან — დახრა და ჩასხმა ავტომატურად დაგეხმარებათ.'
     );
 
     const containers = [];
@@ -836,12 +837,12 @@ export function createExperiment(vr) {
           board.show(
             'კატალიზური დაშლა — სპილოს კბილის პასტა!',
             '2 H2O2(aq) → 2 H2O(l) + O2(g)   [კატალიზატორი: I-]',
-            'იოდიდის იონები აჩქარებენ წყალბადის ზეჟანგის დაშლას წყლად და ჟანგბადად. საპონი იჭერს ჟანგბადს მილიარდობით ბუშტუკში და წარმოქმნის ცხელ, ორთქლიან ქაფს.'
+            'იოდიდის იონები აჩქარებენ წყალბადის ზეჟანგის დაშლას წყლად და ჟანგბადად.'
           );
         }
       },
     });
-    cylinder.catchRadius = 0.16;
+    cylinder.catchRadius = 0.22;
     cylinder.foamPalette = [
       new THREE.Color(0.96, 0.26, 0.45),
       new THREE.Color(1.0, 0.83, 0.22),
@@ -865,34 +866,17 @@ export function createExperiment(vr) {
     beaker.returnHomeOnRelease = true;
     containers.push(beaker);
 
-    const cylCard = createTextSprite('30% H2O2 + საპონი + საღებავი', { color: '#0f172a', fontSize: 22, width: 420, height: 52 });
-    cylCard.rotation.x = -Math.PI / 4;
-    cylCard.position.set(0, 0.025, 0.08);
-    expRoot.add(cylCard);
-
-    const beakerCard = createTextSprite('KI კატალიზატორი', { color: '#0f172a', fontSize: 22, width: 280, height: 52 });
-    beakerCard.rotation.x = -Math.PI / 3;
-    beakerCard.position.set(beakerPos.x, 0.012, beakerPos.z + 0.065);
-    expRoot.add(beakerCard);
-
-    const grabHint = createTextSprite('1. აიღეთ ჭიქა', { color: '#0284c7', fontSize: 24, width: 260, height: 52 });
-    grabHint.position.set(beakerPos.x, beakerPos.y + 0.09, beakerPos.z);
-    expRoot.add(grabHint);
-
-    const pourHint = createTextSprite('2. მიიტანეთ ცილინდრთან', { color: '#059669', fontSize: 24, width: 340, height: 52 });
-    pourHint.position.set(0, cylY + cylSpec.length * 0.5 + 0.08, -0.03);
-    pourHint.visible = false;
-    expRoot.add(pourHint);
+    const pourAnchorLocal = new THREE.Vector3(0.06, cylY + cylSpec.length * 0.5 + 0.055, -0.03);
 
     const zoneMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-    const zone = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.15, 28), zoneMat);
+    const zone = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.16, 28), zoneMat);
     zone.rotation.x = -Math.PI / 2;
     zone.position.set(0, cylY + cylSpec.length * 0.5 + 0.008, -0.03);
     zone.visible = false;
     expRoot.add(zone);
 
     const steam = new ParticleEmitter3D(expRoot, {
-      max: 60,
+      max: 50,
       additive: false,
       size: 0.06,
       life: 2.0,
@@ -910,23 +894,26 @@ export function createExperiment(vr) {
     return {
       containers,
       grabbables: [beaker],
-      update(dt, time) {
+      update(dt) {
         for (const c of containers) c.update(dt, containers, foamPool);
-        const holding = beaker.isHeld;
-        const over = holding && beaker.isOver(cylinder);
+        const holding = beaker.isHeld || mouseHeld === beaker;
+        const nearCylinder =
+          holding &&
+          Math.hypot(beaker.root.position.x - 0, beaker.root.position.z - (-0.03)) < 0.28 &&
+          beaker.root.position.y > cylY * 0.55;
 
-        grabHint.visible = !started && !holding;
-        grabHint.position.y = beakerPos.y + 0.09 + 0.007 * Math.sin(time * 3.5);
-
-        pourHint.visible = !started && holding;
-        pourHint.position.y = cylY + cylSpec.length * 0.5 + 0.08 + 0.007 * Math.sin(time * 3.5);
+        if (nearCylinder) {
+          beaker.root.position.lerp(pourAnchorLocal, Math.min(1, dt * 8.5));
+          const halfTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.72, 'YXZ'));
+          beaker.root.quaternion.slerp(halfTiltQuat, Math.min(1, dt * 9.0));
+        }
 
         zone.visible = !started && holding;
-        if (zone.visible) zoneMat.opacity = over ? 0.72 : 0.35;
+        if (zone.visible) zoneMat.opacity = nearCylinder ? 0.75 : 0.35;
 
-        steam.rate = 28 * cylinder.heat;
+        steam.rate = 26 * cylinder.heat;
         steam.update(dt);
-        glow.intensity = cylinder.heat * 2.4;
+        glow.intensity = cylinder.heat * 2.2;
       },
       dispose() {
         for (const c of containers) c.dispose();
@@ -1772,7 +1759,7 @@ export function createExperiment(vr) {
     activeExp = { root: expRoot, ...built };
   }
 
-  function updateHands(dt) {
+  function updateHands(nowSec) {
     const slots = [
       { side: 'Left', slot: hands.left, mesh: handMeshL },
       { side: 'Right', slot: hands.right, mesh: handMeshR },
@@ -1785,6 +1772,8 @@ export function createExperiment(vr) {
       btn.material.color.setHex(btn.userData.baseColor);
     }
 
+    const btnWorldPos = new THREE.Vector3();
+
     for (const { side, slot, mesh } of slots) {
       const pose = mesh.update(slot, vr.head);
       if (!pose) {
@@ -1793,28 +1782,35 @@ export function createExperiment(vr) {
           heldByHand[side] = null;
         }
         prevPinch[side] = false;
-        fistHoldTime[side] = 0;
-        fistTriggered[side] = false;
         continue;
       }
 
-      // 3.0s palm-up closed fist station cycle with gentle decay so brief wrist tilts don't cut out
-      if (slot.fistPalmUp && !heldByHand[side]) {
-        fistHoldTime[side] = Math.min(FIST_HOLD_SECONDS, fistHoldTime[side] + dt);
-        if (fistHoldTime[side] >= FIST_HOLD_SECONDS && !fistTriggered[side]) {
-          fistTriggered[side] = true;
-          vr.cycleFixedStation?.();
-        }
-      } else {
-        fistHoldTime[side] = Math.max(0, fistHoldTime[side] - dt * 2.5);
-        if (fistHoldTime[side] === 0) fistTriggered[side] = false;
-      }
-
-      const { pinchWorld, rayOrigin, rayDir } = pose;
+      const { pinchWorld, indexTip, rayOrigin, rayDir } = pose;
       const justPinched = slot.pinch && !prevPinch[side];
       const justReleased = !slot.pinch && prevPinch[side];
       prevPinch[side] = slot.pinch;
 
+      // Direct index-fingertip touch on buttons (with cooldown to prevent accidental repeat clicks)
+      let touchedBtn = null;
+      let bestTouchDist = 0.042;
+      for (const btn of navButtons) {
+        btn.getWorldPosition(btnWorldPos);
+        const d = indexTip.distanceTo(btnWorldPos);
+        if (d < bestTouchDist) {
+          bestTouchDist = d;
+          touchedBtn = btn;
+        }
+      }
+
+      if (touchedBtn && !heldByHand[side]) {
+        mesh.pointerDot.visible = true;
+        mesh.pointerDot.position.copy(indexTip);
+        touchedBtn.material.color.setHex(0x38bdf8);
+        triggerNavButton(touchedBtn, nowSec);
+        continue;
+      }
+
+      // Ray + pinch fallback for pointing from slightly farther away
       fingerRaycaster.set(rayOrigin, rayDir);
       const navHits = fingerRaycaster.intersectObjects(navButtons, false);
       if (navHits.length > 0 && navHits[0].distance < 1.3) {
@@ -1822,7 +1818,7 @@ export function createExperiment(vr) {
         mesh.pointerDot.position.copy(navHits[0].point);
         navHits[0].object.material.color.setHex(0x38bdf8);
         if (justPinched && !heldByHand[side]) {
-          navHits[0].object.userData.onSelect?.();
+          triggerNavButton(navHits[0].object, nowSec);
           continue;
         }
       } else {
@@ -1911,7 +1907,7 @@ export function createExperiment(vr) {
     setMode() { },
     enter() {
       vr.scene.background = new THREE.Color('#e2ecf5');
-      vr.applyStation('normal');
+      vr.recenter();
       selectExperiment(0);
     },
     leave() {
@@ -1925,7 +1921,7 @@ export function createExperiment(vr) {
       foamPool.clear();
     },
     update(time, dt) {
-      updateHands(dt);
+      updateHands(time);
       if (activeExp) {
         activeExp.update(dt, time);
         let inspected = null;

@@ -1,4 +1,4 @@
-// js/hands.js — Fixed Handedness, Fast Stale-Slot Cleanup, Strict Pinch & Forgiving 3s Palm-Up Fist
+// js/hands.js — Fixed Handedness, Natural Mid-Reach Depth, Strict Pinch & Low-Lag Tracking
 const VER = "0.10.14";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
 const MODEL =
@@ -51,7 +51,6 @@ function makeHandSlot(side) {
     side,
     present: false,
     pinch: false,
-    fistPalmUp: false,
     x: side === "Left" ? 0.35 : 0.65,
     y: 0.55,
     depth: 0.5,
@@ -63,7 +62,7 @@ function makeHandSlot(side) {
     _fPts: Array.from({ length: 21 }, () => ({
       x: new OneEuroFilter1D(1.3, 0.05),
       y: new OneEuroFilter1D(1.3, 0.05),
-      z: new OneEuroFilter1D(1.0, 0.04),
+      z: new OneEuroFilter1D(1.0, 0.035),
     })),
   };
 }
@@ -234,7 +233,7 @@ export const hands = {
     const v = this.video;
     if (!v || this.status !== "on" || !this._model || v.readyState < 2) return;
     if (v.videoWidth && v.videoHeight) this.aspect = v.videoWidth / v.videoHeight;
-    if (v.currentTime === this._lastVideoTime || now - this._last < 26) return;
+    if (v.currentTime === this._lastVideoTime || now - this._last < 24) return;
     this._lastVideoTime = v.currentTime;
     this._last = now;
 
@@ -272,11 +271,9 @@ export const hands = {
 
   _consumeSlot(slot, lm, aspect, now) {
     if (!lm) {
-      // Short 180ms dropout window prevents ghost "double hands" when FPS dips
       if (now - slot._seen > 180) {
         slot.present = false;
         slot.pinch = false;
-        slot.fistPalmUp = false;
         slot.points = null;
         slot._fx.reset();
         slot._fy.reset();
@@ -289,25 +286,14 @@ export const hands = {
     const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
     const palmSize = Math.max(dist(0, 9), 0.06);
 
-    // Strict pinch: thumb tip (4) and index tip (8) must truly meet
+    // Strict pinch threshold so open/relaxed hands never false-trigger
     const pinchRatio = dist(4, 8) / palmSize;
     slot.pinch = slot.pinch ? pinchRatio < 0.31 : pinchRatio < 0.23;
 
-    // Forgiving palm-up fist: holds orange through minor wrist rotation shifts
-    const tips = [8, 12, 16, 20];
-    const mcps = [5, 9, 13, 17];
-    let curled = 0;
-    for (let i = 0; i < 4; i++) {
-      if (dist(tips[i], 0) < dist(mcps[i], 0) * 0.96) curled++;
-    }
-    const isPalmUp =
-      lm[0].y >= lm[9].y - 0.08 &&
-      Math.abs(lm[5].x - lm[17].x) * aspect > palmSize * 0.35;
-    slot.fistPalmUp = !slot.pinch && pinchRatio > 0.27 && curled >= 3 && isPalmUp;
-
     const rawX = (lm[4].x + lm[8].x) * 0.5;
     const rawY = (lm[4].y + lm[8].y) * 0.5;
-    const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.065) / 0.145));
+    // Maps ~0.5 at half-extended arm reach for natural beaker interaction
+    const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.07) / 0.14));
 
     slot.x = slot._fx.filter(now, rawX);
     slot.y = slot._fy.filter(now, rawY);
