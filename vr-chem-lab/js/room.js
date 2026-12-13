@@ -6,7 +6,6 @@ export function buildRoom(scene) {
   room.visible = false;
   scene.add(room);
 
-  // Bright white clinical lab illumination
   const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.05);
   room.add(hemi);
 
@@ -18,7 +17,6 @@ export function buildRoom(scene) {
   fillLight.position.set(-2.0, 2.5, 1.0);
   room.add(fillLight);
 
-  // Light clean laboratory floor with tile grid
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(9, 9),
     new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
@@ -30,7 +28,6 @@ export function buildRoom(scene) {
   grid.position.y = 0.002;
   room.add(grid);
 
-  // Bright white architectural walls
   const backWallMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
   const sideWallMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9, side: THREE.DoubleSide });
 
@@ -53,7 +50,6 @@ export function buildRoom(scene) {
   backTrim.position.set(0, 0.05, -2.33);
   room.add(backTrim);
 
-  // White ceiling with overhead LED light fixtures
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(9, 9),
     new THREE.MeshLambertMaterial({ color: 0xf8fafc, side: THREE.DoubleSide })
@@ -77,7 +73,6 @@ export function buildRoom(scene) {
     }
   }
 
-  // White glass-front laboratory cabinets + safety signage strip
   const cabBodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const cabFrameMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
   const cabGlassMat = new THREE.MeshPhongMaterial({
@@ -113,7 +108,6 @@ export function buildRoom(scene) {
     }
   }
 
-  // Fume Hood & Exhaust Duct on Back-Right
   const hoodBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 0.65), cabBodyMat);
   hoodBase.position.set(2.15, 0.425, -1.95);
   room.add(hoodBase);

@@ -1,12 +1,12 @@
-// js/hands.js — Wide-Angle 16:9 Capture, Fixed Handedness, 1€ Filter & Palm-Up Closed Fist
+// js/hands.js — Fixed Handedness, Strict Pinch/Fist Thresholds & Smooth Low-Lag Tracking
 const VER = "0.10.14";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
 const MODEL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
-const LONG_TAN = Math.tan((36 * Math.PI) / 180);
+const LONG_TAN = Math.tan((42 * Math.PI) / 180);
 
 class OneEuroFilter1D {
-  constructor(minCutoff = 1.1, beta = 0.042, dCutoff = 1.0) {
+  constructor(minCutoff = 1.15, beta = 0.045, dCutoff = 1.0) {
     this.minCutoff = minCutoff;
     this.beta = beta;
     this.dCutoff = dCutoff;
@@ -57,13 +57,13 @@ function makeHandSlot(side) {
     depth: 0.5,
     points: null,
     _seen: 0,
-    _fx: new OneEuroFilter1D(1.05, 0.045),
-    _fy: new OneEuroFilter1D(1.05, 0.045),
-    _fd: new OneEuroFilter1D(0.9, 0.035),
+    _fx: new OneEuroFilter1D(1.1, 0.045),
+    _fy: new OneEuroFilter1D(1.1, 0.045),
+    _fd: new OneEuroFilter1D(0.95, 0.035),
     _fPts: Array.from({ length: 21 }, () => ({
-      x: new OneEuroFilter1D(1.25, 0.045),
-      y: new OneEuroFilter1D(1.25, 0.045),
-      z: new OneEuroFilter1D(1.0, 0.035),
+      x: new OneEuroFilter1D(1.3, 0.05),
+      y: new OneEuroFilter1D(1.3, 0.05),
+      z: new OneEuroFilter1D(1.0, 0.04),
     })),
   };
 }
@@ -109,9 +109,9 @@ export const hands = {
           baseOptions: { modelAssetPath: MODEL, delegate },
           runningMode: "VIDEO",
           numHands: 2,
-          minHandDetectionConfidence: 0.32,
-          minHandPresenceConfidence: 0.30,
-          minTrackingConfidence: 0.30,
+          minHandDetectionConfidence: 0.34,
+          minHandPresenceConfidence: 0.32,
+          minTrackingConfidence: 0.32,
         });
       try {
         this._model = await make("GPU");
@@ -138,24 +138,23 @@ export const hands = {
       }
       this._stream?.getTracks().forEach((t) => t.stop());
 
+      // Uncropped 640x480 ideal avoids aggressive zoom/cropping on laptop webcams and phones
       const constraints = this.useRearCamera
         ? {
-          audio: false,
-          video: {
-            facingMode: { ideal: "environment" },
-            width: { ideal: 960 },
-            height: { ideal: 540 },
-            aspectRatio: { ideal: 16 / 9 },
-          },
-        }
+            audio: false,
+            video: {
+              facingMode: { ideal: "environment" },
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+          }
         : {
-          audio: false,
-          video: {
-            width: { ideal: 960 },
-            height: { ideal: 540 },
-            aspectRatio: { ideal: 16 / 9 },
-          },
-        };
+            audio: false,
+            video: {
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+          };
 
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       const track = stream.getVideoTracks()[0];
@@ -189,7 +188,7 @@ export const hands = {
         pip.style.width = "210px";
         pip.style.height = "118px";
         pip.style.border = "2px solid rgba(56, 189, 248, 0.7)";
-        pip.play().catch(() => { });
+        pip.play().catch(() => {});
       }
       return true;
     } catch (e) {
@@ -249,7 +248,7 @@ export const hands = {
         (res.handednesses || []).map((h) => h?.[0]?.categoryName || "Right"),
         now
       );
-    } catch { }
+    } catch {}
   },
 
   _result(landmarksList, handednessList, now) {
@@ -260,7 +259,7 @@ export const hands = {
       if (!rawLm || rawLm.length < 21) return;
       const lm = this.mirror ? rawLm.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z })) : rawLm;
       const rawSide = handednessList[idx] || (lm[0].x < 0.5 ? "Left" : "Right");
-      // Consistent anatomical Left/Right in both mirrored webcam and rear-camera modes
+      // Keep anatomical Left/Right consistent without double-inverting
       const side = rawSide === "Left" ? "Left" : "Right";
 
       if (side === "Left" && !leftLm) leftLm = lm;
@@ -275,7 +274,7 @@ export const hands = {
 
   _consumeSlot(slot, lm, aspect, now) {
     if (!lm) {
-      if (now - slot._seen > 700) {
+      if (now - slot._seen > 450) {
         slot.present = false;
         slot.pinch = false;
         slot.fistPalmUp = false;
@@ -287,34 +286,28 @@ export const hands = {
       }
       return;
     }
-const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
+
+    const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
     const palmSize = Math.max(dist(0, 9), 0.06);
 
-    // Stricter pinch: thumb tip (4) and index tip (8) must truly be close
+    // Strict pinch: thumb tip (4) and index tip (8) must truly meet
     const pinchRatio = dist(4, 8) / palmSize;
-    slot.pinch = slot.pinch ? pinchRatio < 0.38 : pinchRatio < 0.28;
+    slot.pinch = slot.pinch ? pinchRatio < 0.32 : pinchRatio < 0.24;
 
-    // Stricter fist: each finger tip (8, 12, 16, 20) must be curled closer to wrist (0)
-    // than its own PIP/MCP joint, not just shrunk by camera distance/angle
-    const fingerTips = [8, 12, 16, 20];
-    const fingerMcps = [5, 9, 13, 17];
-    let curledCount = 0;
+    // Strict fist: all 4 fingertips curled toward palm AND NOT pinching
+    const tips = [8, 12, 16, 20];
+    const mcps = [5, 9, 13, 17];
+    let curled = 0;
     for (let i = 0; i < 4; i++) {
-      const tipToWrist = dist(fingerTips[i], 0);
-      const mcpToWrist = dist(fingerMcps[i], 0);
-      if (tipToWrist < mcpToWrist * 1.05 && tipToWrist / palmSize < 0.92) {
-        curledCount++;
-      }
+      if (dist(tips[i], 0) < dist(mcps[i], 0) * 0.86) curled++;
     }
-    const isClosedFist = curledCount >= 4 && !slot.pinch;
     const isPalmUp =
-      lm[0].y >= lm[9].y - 0.02 &&
-      Math.abs(lm[5].x - lm[17].x) * aspect > palmSize * 0.48;
-    slot.fistPalmUp = isClosedFist && isPalmUp;
+      lm[0].y > lm[9].y + 0.01 &&
+      Math.abs(lm[5].x - lm[17].x) * aspect > palmSize * 0.5;
+    slot.fistPalmUp = !slot.pinch && pinchRatio > 0.34 && curled === 4 && isPalmUp;
 
     const rawX = (lm[4].x + lm[8].x) * 0.5;
     const rawY = (lm[4].y + lm[8].y) * 0.5;
-    // Chest-calibrated depth: ~0.21 palmSize at chest -> 1.0, ~0.065 extended -> 0.0
     const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.065) / 0.145));
 
     slot.x = slot._fx.filter(now, rawX);

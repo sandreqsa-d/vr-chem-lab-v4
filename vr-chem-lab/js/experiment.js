@@ -1,4 +1,4 @@
-// js/experiment.js — Chest-Calibrated Depth, Non-Inverting Wrist Orientation, Fixed-Station Fist Cycling & C#-Styled Experiments 1-3 + Tesla Coil #4
+// js/experiment.js — Left-Side Tilted Switching Tablet, No Accidental Gaze Switch, No Ghost Handprints & Redesigned Exp 1-3 + Tesla Coil #4
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -6,7 +6,6 @@ import { ContainerSpec, LabContainer, FoamSystem } from './containers.js';
 import { labAudio } from './labAudio.js';
 
 const TABLE_Y = 0.80;
-const GAZE_DWELL_SECONDS = 1.25;
 
 const FINGER_CHAINS = [
   [0, 1, 2, 3, 4],
@@ -40,7 +39,7 @@ function createCelDarkHandMaterial() {
     roughness: 0.45,
     metalness: 0.1,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.86,
   });
 
   mat.onBeforeCompile = (shader) => {
@@ -126,14 +125,12 @@ class SculptedDarkHand3D {
     this._dir = new THREE.Vector3();
     this._mid = new THREE.Vector3();
     this._smoothAnchor = new THREE.Vector3();
-    this._hasAnchor = false;
   }
 
   update(slot, cam) {
     if (!slot.present || !slot.points || slot.points.length < 21) {
       this.group.visible = false;
       this.pointerDot.visible = false;
-      this._hasAnchor = false;
       return null;
     }
     this.group.visible = true;
@@ -150,7 +147,7 @@ class SculptedDarkHand3D {
       this.pointerDot.material.color.setHex(0x0284c7);
     }
 
-    // Hand held at chest (depth=1) -> ~0.34m in front of camera; extended reach (depth=0) -> ~0.86m
+    // Chest distance (~0.34m) to extended reach (~0.86m) + tabletop floor clamp
     const lm0 = slot.points[0];
     const reach = THREE.MathUtils.lerp(0.86, 0.34, THREE.MathUtils.clamp(slot.depth, 0, 1));
     const vx = (lm0.x - 0.5) * 2.65 * hands.tanX() * reach;
@@ -158,12 +155,8 @@ class SculptedDarkHand3D {
     const targetWrist = new THREE.Vector3(vx, vy, -reach).applyMatrix4(cam.matrixWorld);
     targetWrist.y = Math.max(TABLE_Y + 0.025, targetWrist.y);
 
-    if (!this._hasAnchor) {
-      this._smoothAnchor.copy(targetWrist);
-      this._hasAnchor = true;
-    } else {
-      this._smoothAnchor.lerp(targetWrist, 0.44);
-    }
+    // Direct anchor placement avoids trailing "handprint" clones during fast motion
+    this._smoothAnchor.copy(targetWrist);
 
     const camQuat = cam.getWorldQuaternion(new THREE.Quaternion());
     const handScale = 0.42;
@@ -471,7 +464,7 @@ class InfoBoard3D {
     ctx.lineWidth = 6;
     ctx.strokeRect(12, 12, W - 24, H - 24);
 
-    let y = 74;
+    let y = 76;
     ctx.fillStyle = '#38bdf8';
     ctx.font = '900 50px system-ui, sans-serif';
     ctx.textAlign = 'left';
@@ -488,12 +481,12 @@ class InfoBoard3D {
     }
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '600 33px system-ui, sans-serif';
+    ctx.font = '700 34px system-ui, sans-serif';
     const lines = this._wrapLines(ctx, this._body, W - 80);
     for (const line of lines) {
       if (y > H - 98) break;
       ctx.fillText(line, 40, y);
-      y += 43;
+      y += 44;
     }
 
     if (this._footer) {
@@ -620,16 +613,15 @@ export function createExperiment(vr) {
 
   const heldByHand = { Left: null, Right: null };
   const prevPinch = { Left: false, Right: false };
-  const fistHoldTime = { Left: 0, Right: 0 };
-  const fistTriggered = { Left: false, Right: false };
 
+  // Tilted tablet on the left side facing toward you so looking over switches experiments cleanly
   const navBar = new THREE.Group();
-  navBar.position.set(0, 0.14, -0.33);
-  navBar.rotation.x = -0.22;
+  navBar.position.set(-0.68, 0.24, -0.18);
+  navBar.rotation.set(-0.18, 0.52, 0);
   desk.add(navBar);
 
   const navBacking = new THREE.Mesh(
-    new THREE.BoxGeometry(1.42, 0.19, 0.02),
+    new THREE.BoxGeometry(0.76, 0.34, 0.022),
     new THREE.MeshLambertMaterial({ color: 0x060c18 })
   );
   navBar.add(navBacking);
@@ -639,13 +631,13 @@ export function createExperiment(vr) {
 
   function addNavButton(label, xPos, yPos, width, baseHex, onTrigger) {
     const mat = new THREE.MeshBasicMaterial({ color: baseHex });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.072, 0.016), mat);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.082, 0.016), mat);
     mesh.position.set(xPos, yPos, 0.013);
     mesh.userData.baseColor = baseHex;
     mesh.userData.onSelect = onTrigger;
     navBar.add(mesh);
 
-    const lbl = createTextSprite(label, { color: '#060c18', fontSize: 31, width: 480, height: 80 });
+    const lbl = createTextSprite(label, { color: '#060c18', fontSize: 30, width: 480, height: 82 });
     lbl.position.set(xPos, yPos, 0.023);
     navBar.add(lbl);
 
@@ -654,7 +646,7 @@ export function createExperiment(vr) {
       const ctx = c.getContext('2d');
       ctx.clearRect(0, 0, c.width, c.height);
       ctx.fillStyle = '#060c18';
-      ctx.font = '900 31px system-ui, sans-serif';
+      ctx.font = '900 30px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(newText, c.width / 2, c.height / 2);
@@ -666,19 +658,17 @@ export function createExperiment(vr) {
   }
 
   CATALOG.forEach((item, idx) => {
-    const x = -0.51 + idx * 0.34;
-    addNavButton(item.label, x, 0.044, 0.325, 0xe2e8f0, () => selectExperiment(idx));
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const x = col === 0 ? -0.18 : 0.18;
+    const y = row === 0 ? 0.095 : 0.002;
+    addNavButton(item.label, x, y, 0.33, 0xe2e8f0, () => selectExperiment(idx));
   });
 
-  addNavButton('განახლება (RESET)', -0.34, -0.044, 0.66, 0xf87171, () => selectExperiment(currentIndex));
-  navLightsBtn = addNavButton('განათება: დღის', 0.34, -0.044, 0.66, 0xfbbf24, () => setDimmed(!dimmed));
+  addNavButton('განახლება (RESET)', -0.18, -0.095, 0.33, 0xf87171, () => selectExperiment(currentIndex));
+  navLightsBtn = addNavButton('განათება: დღის', 0.18, -0.095, 0.33, 0xfbbf24, () => setDimmed(!dimmed));
 
-  const gazeRaycaster = new THREE.Raycaster();
   const fingerRaycaster = new THREE.Raycaster();
-  let gazeTarget = null;
-  let gazeTimer = 0;
-  let gazeLocked = false;
-
   const raycaster = new THREE.Raycaster();
   let mouseHeld = null;
   let mouseTiltAngle = 0;
@@ -792,7 +782,7 @@ export function createExperiment(vr) {
     }
   }
 
-  // ---- 1. სპილოს კბილის პასტა (Reference-Matched Tray, Glass Foot, Nameplates & Hints) ----
+  // ---- 1. სპილოს კბილის პასტა ----
   function buildToothpaste(expRoot) {
     board.setIntro(
       'სპილოს კბილის პასტა (Elephant Toothpaste)',
@@ -940,7 +930,7 @@ export function createExperiment(vr) {
     };
   }
 
-  // ---- 2. ალის ტესტი (Reference-Matched Burner Collar, Gas Tap, Recessed Holder & Hints) ----
+  // ---- 2. ალის ტესტი ----
   function buildFlameTest(expRoot) {
     board.setIntro(
       'ალის ტესტი (ორივე ხელით შერევა)',
@@ -1195,7 +1185,7 @@ export function createExperiment(vr) {
     };
   }
 
-  // ---- 3. ტუტე მეტალები წყალში (Reference-Matched Framed Tank, Oil Dishes, Droplets & Hints) ----
+  // ---- 3. ტუტე მეტალები წყალში ----
   function buildAlkaliMetals(expRoot) {
     board.setIntro(
       'ტუტე მეტალები წყალში (Alkali Metals)',
@@ -1777,44 +1767,7 @@ export function createExperiment(vr) {
     activeExp = { root: expRoot, ...built };
   }
 
-  function updateGazeNav(dt) {
-    vr.head.updateMatrixWorld();
-    const origin = vr.head.getWorldPosition(new THREE.Vector3());
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(vr.head.quaternion).normalize();
-    gazeRaycaster.set(origin, dir);
-
-    const hits = gazeRaycaster.intersectObjects(navButtons, false);
-    if (hits.length > 0 && hits[0].distance < 2.2) {
-      const btn = hits[0].object;
-      btn.material.color.setHex(0x38bdf8);
-
-      if (gazeTarget !== btn) {
-        gazeTarget = btn;
-        gazeTimer = 0;
-        gazeLocked = false;
-      }
-
-      if (!gazeLocked) {
-        gazeTimer += dt;
-        const progress = Math.min(1, gazeTimer / GAZE_DWELL_SECONDS);
-        vr.setGazeProgress?.(progress);
-        if (progress >= 1) {
-          gazeLocked = true;
-          vr.setGazeProgress?.(0);
-          btn.userData.onSelect?.();
-        }
-      }
-    } else {
-      gazeTimer = Math.max(0, gazeTimer - dt * 2.0);
-      if (gazeTimer <= 0) {
-        gazeTarget = null;
-        gazeLocked = false;
-      }
-      vr.setGazeProgress?.(gazeTimer / GAZE_DWELL_SECONDS);
-    }
-  }
-
-  function updateHands(dt) {
+  function updateHands() {
     const slots = [
       { side: 'Left', slot: hands.left, mesh: handMeshL },
       { side: 'Right', slot: hands.right, mesh: handMeshR },
@@ -1827,8 +1780,6 @@ export function createExperiment(vr) {
       btn.material.color.setHex(btn.userData.baseColor);
     }
 
-    updateGazeNav(dt);
-
     for (const { side, slot, mesh } of slots) {
       const pose = mesh.update(slot, vr.head);
       if (!pose) {
@@ -1837,21 +1788,7 @@ export function createExperiment(vr) {
           heldByHand[side] = null;
         }
         prevPinch[side] = false;
-        fistHoldTime[side] = 0;
-        fistTriggered[side] = false;
         continue;
-      }
-
-      // Hold closed fist + palm up for ~0.45s to cycle between fixed viewpoint stations (normal / closeup / left / right)
-      if (slot.fistPalmUp && !heldByHand[side]) {
-        fistHoldTime[side] += dt;
-        if (fistHoldTime[side] >= 0.45 && !fistTriggered[side]) {
-          fistTriggered[side] = true;
-          vr.cycleFixedStation?.();
-        }
-      } else {
-        fistHoldTime[side] = 0;
-        fistTriggered[side] = false;
       }
 
       const { pinchWorld, rayOrigin, rayDir } = pose;
@@ -1908,7 +1845,6 @@ export function createExperiment(vr) {
           const indexMcp = slot.points[5];
           const pinkyMcp = slot.points[17];
 
-          // Signed horizontal span preserves natural wrist rotation direction when turning hand over
           const dx = (pinkyMcp.x - indexMcp.x) * hands.aspect;
           const dy = pinkyMcp.y - indexMcp.y;
           const roll = Math.atan2(dy, dx);
@@ -1970,7 +1906,7 @@ export function createExperiment(vr) {
       foamPool.clear();
     },
     update(time, dt) {
-      updateHands(dt);
+      updateHands();
       if (activeExp) {
         activeExp.update(dt, time);
         let inspected = null;

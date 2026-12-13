@@ -1,4 +1,4 @@
-// js/vr.js — Fixed-Station Viewpoint (No Room Roaming), Head/Gyro Look, Smooth Station Transitions & FPS Metrics
+// js/vr.js — Fixed-Position Viewpoint Stations, Head/Gyro Look, Extended Convergence Range & FPS Badge
 import * as THREE from '../vendor/three.module.min.js';
 
 function createStereoBarrelMaterial() {
@@ -42,12 +42,12 @@ function createStereoBarrelMaterial() {
   });
 }
 
-// Fixed viewpoints close to the workbench: no free-roaming around the room
+// Fixed viewpoints near the table: no free room roaming
 const STATION_PRESETS = {
-  normal:  { pos: new THREE.Vector3(0.00, 1.44, 0.14), yaw: 0.00,  pitch: -0.34, label: 'Fixed Position: Table (Normal)' },
-  closeup: { pos: new THREE.Vector3(0.00, 1.30, -0.06), yaw: 0.00, pitch: -0.26, label: 'Fixed Position: Close-Up' },
-  left:    { pos: new THREE.Vector3(-0.46, 1.44, 0.08), yaw: -0.46, pitch: -0.32, label: 'Fixed Position: Left' },
-  right:   { pos: new THREE.Vector3(0.46, 1.44, 0.08), yaw: 0.46,  pitch: -0.32, label: 'Fixed Position: Right' },
+  normal:  { pos: new THREE.Vector3(0.00, 1.44, 0.14),  yaw: 0.00,  pitch: -0.34, label: 'Station: Normal (Near Table)' },
+  closeup: { pos: new THREE.Vector3(0.00, 1.30, -0.06), yaw: 0.00,  pitch: -0.26, label: 'Station: Close-Up' },
+  left:    { pos: new THREE.Vector3(-0.44, 1.44, 0.08), yaw: -0.44, pitch: -0.32, label: 'Station: Left' },
+  right:   { pos: new THREE.Vector3(0.44, 1.44, 0.08),  yaw: 0.44,  pitch: -0.32, label: 'Station: Right' },
 };
 const STATION_ORDER = ['normal', 'closeup', 'left', 'right'];
 
@@ -88,18 +88,6 @@ export function createVR() {
   head.position.copy(targetStationPos);
   head.rotation.order = 'YXZ';
   scene.add(head);
-
-  // Subtle floor ring under the fixed standing station (shows fixed position, does not roam)
-  const footMarker = new THREE.Group();
-  footMarker.position.set(targetStationPos.x, 0.004, targetStationPos.z);
-  scene.add(footMarker);
-
-  const ringMesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.20, 0.23, 32),
-    new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
-  );
-  ringMesh.rotation.x = -Math.PI / 2;
-  footMarker.add(ringMesh);
 
   const gazeGroup = new THREE.Group();
   gazeGroup.position.set(0, 0, -0.45);
@@ -142,8 +130,9 @@ export function createVR() {
     convergence: savedCal.convergence ?? 0.035,
   };
 
+  // Extended convergence range (-0.12 to +0.32) so the two stereo views can merge cleanly
   function adjustConvergence(delta) {
-    stereoCal.convergence = THREE.MathUtils.clamp(stereoCal.convergence + delta, -0.06, 0.14);
+    stereoCal.convergence = THREE.MathUtils.clamp(stereoCal.convergence + delta, -0.12, 0.32);
     localStorage.setItem('vr_chemlab_cal', JSON.stringify(stereoCal));
   }
 
@@ -169,7 +158,6 @@ export function createVR() {
   let rawAlpha = 0, rawBeta = 0, rawGamma = 0;
   let hasGyro = false;
 
-  // Keep moveInput object on vr for compatibility, but do not allow free roaming
   const moveInput = { forward: 0, right: 0 };
 
   let badgeTimeout = null;
@@ -198,23 +186,36 @@ export function createVR() {
     return STATION_ORDER[stationIdx];
   }
 
-  // Dragging with pointer looks around from the fixed station (never translates across the room)
-  let dragging = false, lastX = 0, lastY = 0;
+  // Hands-free station switch via double-tap (no extra buttons, no hand tracking needed)
+  let dragging = false, lastX = 0, lastY = 0, movedDuringDrag = false, lastTap = 0;
   renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (e.button === 2 || e.shiftKey || !state.stereo) {
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-    }
-  });
-  window.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    look.yaw = THREE.MathUtils.clamp(look.yaw - (e.clientX - lastX) * 0.004, -1.35, 1.35);
-    look.pitch = THREE.MathUtils.clamp(look.pitch - (e.clientY - lastY) * 0.004, -1.25, 1.15);
+    dragging = true;
+    movedDuringDrag = false;
     lastX = e.clientX;
     lastY = e.clientY;
   });
-  window.addEventListener('pointerup', () => { dragging = false; });
+  window.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    if (Math.hypot(dx, dy) > 6) movedDuringDrag = true;
+    look.yaw = THREE.MathUtils.clamp(look.yaw - dx * 0.004, -1.35, 1.35);
+    look.pitch = THREE.MathUtils.clamp(look.pitch - dy * 0.004, -1.25, 1.15);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (dragging && !movedDuringDrag && e.button === 0) {
+      const now = performance.now();
+      if (now - lastTap < 320) {
+        cycleFixedStation();
+        lastTap = 0;
+      } else {
+        lastTap = now;
+      }
+    }
+    dragging = false;
+  });
 
   const zee = new THREE.Vector3(0, 0, 1);
   const euler = new THREE.Euler();
@@ -230,6 +231,20 @@ export function createVR() {
     rawGamma = THREE.MathUtils.degToRad(e.gamma || 0);
   });
 
+  // Hands-free quick head-nod (dip chin down then return) cycles fixed viewpoint stations
+  let nodArmed = false;
+  let nodCooldown = 0;
+  function detectHeadNod(dt, pitchRad) {
+    nodCooldown = Math.max(0, nodCooldown - dt);
+    if (nodCooldown > 0) return;
+    if (pitchRad < -0.62) nodArmed = true;
+    else if (nodArmed && pitchRad > -0.38) {
+      nodArmed = false;
+      nodCooldown = 0.9;
+      cycleFixedStation();
+    }
+  }
+
   function recenter() {
     applyStation('normal');
     head.position.copy(targetStationPos);
@@ -244,7 +259,6 @@ export function createVR() {
   }
 
   function updateHead(dt) {
-    // Only viewpoint rotation (head/gyro or drag look) and smooth transition between fixed stations
     if (hasGyro) {
       if (gyroYawOffset === null) gyroYawOffset = rawAlpha;
       const screenAngle = THREE.MathUtils.degToRad(screen.orientation?.angle || window.orientation || 0);
@@ -257,8 +271,9 @@ export function createVR() {
       head.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
     }
 
-    head.position.lerp(targetStationPos, 1 - Math.exp(-9 * dt));
-    footMarker.position.set(head.position.x, 0.004, head.position.z);
+    head.position.lerp(targetStationPos, 1 - Math.exp(-10 * dt));
+    const eulerNow = new THREE.Euler().setFromQuaternion(head.quaternion, 'YXZ');
+    detectHeadNod(dt, eulerNow.x);
   }
 
   function setGazeProgress(progress) {
