@@ -1,4 +1,4 @@
-// js/experiment.js — Left-Side Tilted Switching Tablet, No Accidental Gaze Switch, No Ghost Handprints & Redesigned Exp 1-3 + Tesla Coil #4
+// js/experiment.js — Fixed Pointing Ray Direction, Left-Side Switching Tablet, 3s Fist Station Cycle & C#-Styled Exp 1-3 + Tesla Coil #4
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -6,6 +6,7 @@ import { ContainerSpec, LabContainer, FoamSystem } from './containers.js';
 import { labAudio } from './labAudio.js';
 
 const TABLE_Y = 0.80;
+const FIST_HOLD_SECONDS = 3.0;
 
 const FINGER_CHAINS = [
   [0, 1, 2, 3, 4],
@@ -147,7 +148,6 @@ class SculptedDarkHand3D {
       this.pointerDot.material.color.setHex(0x0284c7);
     }
 
-    // Chest distance (~0.34m) to extended reach (~0.86m) + tabletop floor clamp
     const lm0 = slot.points[0];
     const reach = THREE.MathUtils.lerp(0.86, 0.34, THREE.MathUtils.clamp(slot.depth, 0, 1));
     const vx = (lm0.x - 0.5) * 2.65 * hands.tanX() * reach;
@@ -155,7 +155,6 @@ class SculptedDarkHand3D {
     const targetWrist = new THREE.Vector3(vx, vy, -reach).applyMatrix4(cam.matrixWorld);
     targetWrist.y = Math.max(TABLE_Y + 0.025, targetWrist.y);
 
-    // Direct anchor placement avoids trailing "handprint" clones during fast motion
     this._smoothAnchor.copy(targetWrist);
 
     const camQuat = cam.getWorldQuaternion(new THREE.Quaternion());
@@ -217,7 +216,11 @@ class SculptedDarkHand3D {
 
     const p6 = this._pts[6];
     const p8 = this._pts[8];
-    const rayDir = new THREE.Vector3().subVectors(p8, p6).normalize();
+    const rayDir = new THREE.Vector3().subVectors(p8, p6);
+    if (hands.mirror) rayDir.x = -rayDir.x;
+    if (rayDir.lengthSq() < 1e-8) rayDir.set(0, 0, -1);
+    else rayDir.normalize();
+
     this.pointerLine.position.copy(p8);
     this.pointerLine.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), rayDir);
 
@@ -613,8 +616,10 @@ export function createExperiment(vr) {
 
   const heldByHand = { Left: null, Right: null };
   const prevPinch = { Left: false, Right: false };
+  const fistHoldTime = { Left: 0, Right: 0 };
+  const fistTriggered = { Left: false, Right: false };
 
-  // Tilted tablet on the left side facing toward you so looking over switches experiments cleanly
+  // Tilted tablet on the left side facing toward you
   const navBar = new THREE.Group();
   navBar.position.set(-0.68, 0.24, -0.18);
   navBar.rotation.set(-0.18, 0.52, 0);
@@ -1767,7 +1772,7 @@ export function createExperiment(vr) {
     activeExp = { root: expRoot, ...built };
   }
 
-  function updateHands() {
+  function updateHands(dt) {
     const slots = [
       { side: 'Left', slot: hands.left, mesh: handMeshL },
       { side: 'Right', slot: hands.right, mesh: handMeshR },
@@ -1788,7 +1793,21 @@ export function createExperiment(vr) {
           heldByHand[side] = null;
         }
         prevPinch[side] = false;
+        fistHoldTime[side] = 0;
+        fistTriggered[side] = false;
         continue;
+      }
+
+      // 3.0s palm-up closed fist station cycle with gentle decay so brief wrist tilts don't cut out
+      if (slot.fistPalmUp && !heldByHand[side]) {
+        fistHoldTime[side] = Math.min(FIST_HOLD_SECONDS, fistHoldTime[side] + dt);
+        if (fistHoldTime[side] >= FIST_HOLD_SECONDS && !fistTriggered[side]) {
+          fistTriggered[side] = true;
+          vr.cycleFixedStation?.();
+        }
+      } else {
+        fistHoldTime[side] = Math.max(0, fistHoldTime[side] - dt * 2.5);
+        if (fistHoldTime[side] === 0) fistTriggered[side] = false;
       }
 
       const { pinchWorld, rayOrigin, rayDir } = pose;
@@ -1906,7 +1925,7 @@ export function createExperiment(vr) {
       foamPool.clear();
     },
     update(time, dt) {
-      updateHands();
+      updateHands(dt);
       if (activeExp) {
         activeExp.update(dt, time);
         let inspected = null;

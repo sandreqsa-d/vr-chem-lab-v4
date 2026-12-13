@@ -1,4 +1,4 @@
-// js/hands.js — Fixed Handedness, Strict Pinch/Fist Thresholds & Smooth Low-Lag Tracking
+// js/hands.js — Fixed Handedness, Fast Stale-Slot Cleanup, Strict Pinch & Forgiving 3s Palm-Up Fist
 const VER = "0.10.14";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
 const MODEL =
@@ -138,7 +138,6 @@ export const hands = {
       }
       this._stream?.getTracks().forEach((t) => t.stop());
 
-      // Uncropped 640x480 ideal avoids aggressive zoom/cropping on laptop webcams and phones
       const constraints = this.useRearCamera
         ? {
             audio: false,
@@ -235,7 +234,7 @@ export const hands = {
     const v = this.video;
     if (!v || this.status !== "on" || !this._model || v.readyState < 2) return;
     if (v.videoWidth && v.videoHeight) this.aspect = v.videoWidth / v.videoHeight;
-    if (v.currentTime === this._lastVideoTime || now - this._last < 22) return;
+    if (v.currentTime === this._lastVideoTime || now - this._last < 26) return;
     this._lastVideoTime = v.currentTime;
     this._last = now;
 
@@ -259,7 +258,6 @@ export const hands = {
       if (!rawLm || rawLm.length < 21) return;
       const lm = this.mirror ? rawLm.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z })) : rawLm;
       const rawSide = handednessList[idx] || (lm[0].x < 0.5 ? "Left" : "Right");
-      // Keep anatomical Left/Right consistent without double-inverting
       const side = rawSide === "Left" ? "Left" : "Right";
 
       if (side === "Left" && !leftLm) leftLm = lm;
@@ -274,7 +272,8 @@ export const hands = {
 
   _consumeSlot(slot, lm, aspect, now) {
     if (!lm) {
-      if (now - slot._seen > 450) {
+      // Short 180ms dropout window prevents ghost "double hands" when FPS dips
+      if (now - slot._seen > 180) {
         slot.present = false;
         slot.pinch = false;
         slot.fistPalmUp = false;
@@ -292,19 +291,19 @@ export const hands = {
 
     // Strict pinch: thumb tip (4) and index tip (8) must truly meet
     const pinchRatio = dist(4, 8) / palmSize;
-    slot.pinch = slot.pinch ? pinchRatio < 0.32 : pinchRatio < 0.24;
+    slot.pinch = slot.pinch ? pinchRatio < 0.31 : pinchRatio < 0.23;
 
-    // Strict fist: all 4 fingertips curled toward palm AND NOT pinching
+    // Forgiving palm-up fist: holds orange through minor wrist rotation shifts
     const tips = [8, 12, 16, 20];
     const mcps = [5, 9, 13, 17];
     let curled = 0;
     for (let i = 0; i < 4; i++) {
-      if (dist(tips[i], 0) < dist(mcps[i], 0) * 0.86) curled++;
+      if (dist(tips[i], 0) < dist(mcps[i], 0) * 0.96) curled++;
     }
     const isPalmUp =
-      lm[0].y > lm[9].y + 0.01 &&
-      Math.abs(lm[5].x - lm[17].x) * aspect > palmSize * 0.5;
-    slot.fistPalmUp = !slot.pinch && pinchRatio > 0.34 && curled === 4 && isPalmUp;
+      lm[0].y >= lm[9].y - 0.08 &&
+      Math.abs(lm[5].x - lm[17].x) * aspect > palmSize * 0.35;
+    slot.fistPalmUp = !slot.pinch && pinchRatio > 0.27 && curled >= 3 && isPalmUp;
 
     const rawX = (lm[4].x + lm[8].x) * 0.5;
     const rawY = (lm[4].y + lm[8].y) * 0.5;

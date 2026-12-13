@@ -130,7 +130,6 @@ export function createVR() {
     convergence: savedCal.convergence ?? 0.035,
   };
 
-  // Extended convergence range (-0.12 to +0.32) so the two stereo views can merge cleanly
   function adjustConvergence(delta) {
     stereoCal.convergence = THREE.MathUtils.clamp(stereoCal.convergence + delta, -0.12, 0.32);
     localStorage.setItem('vr_chemlab_cal', JSON.stringify(stereoCal));
@@ -186,7 +185,6 @@ export function createVR() {
     return STATION_ORDER[stationIdx];
   }
 
-  // Hands-free station switch via double-tap (no extra buttons, no hand tracking needed)
   let dragging = false, lastX = 0, lastY = 0, movedDuringDrag = false, lastTap = 0;
   renderer.domElement.addEventListener('pointerdown', (e) => {
     dragging = true;
@@ -231,7 +229,6 @@ export function createVR() {
     rawGamma = THREE.MathUtils.degToRad(e.gamma || 0);
   });
 
-  // Hands-free quick head-nod (dip chin down then return) cycles fixed viewpoint stations
   let nodArmed = false;
   let nodCooldown = 0;
   function detectHeadNod(dt, pitchRad) {
