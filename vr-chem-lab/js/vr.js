@@ -1,4 +1,4 @@
-// js/vr.js — Fixed Close-Up Viewpoint, Head/Gyro Look & Optimized Stereo Render Target Scale
+// js/vr.js — Sharp Native-DPR Stereo Renderer, Fixed Close-Up Viewpoint & Head/Gyro Look
 import * as THREE from '../vendor/three.module.min.js';
 
 function createStereoBarrelMaterial() {
@@ -42,12 +42,11 @@ function createStereoBarrelMaterial() {
   });
 }
 
-// Default fixed viewpoint uses the existing close-up position near the table (no room roaming)
 const CLOSEUP_POS = new THREE.Vector3(0, 1.32, 0.04);
 
 export function createVR() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
@@ -121,19 +120,19 @@ export function createVR() {
     localStorage.setItem('vr_chemlab_cal', JSON.stringify(stereoCal));
   }
 
-  let rtLeft = new THREE.WebGLRenderTarget(640, 640);
-  let rtRight = new THREE.WebGLRenderTarget(640, 640);
+  let rtLeft = new THREE.WebGLRenderTarget(1024, 1024, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 2 });
+  let rtRight = new THREE.WebGLRenderTarget(1024, 1024, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 2 });
   const postScene = new THREE.Scene();
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const barrelMat = createStereoBarrelMaterial();
   const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), barrelMat);
   postScene.add(postQuad);
 
-  // 0.85x stereo target scale cuts dual-eye pixel load to boost VR FPS without breaking visual clarity
+  // Full native DPR (capped at 1.5x) + MSAA samples eliminates pixelation in VR headset mode
   function resizeTargets() {
-    const scale = 0.85;
-    const w = Math.max(256, Math.floor(innerWidth * 0.5 * scale));
-    const h = Math.max(256, Math.floor(innerHeight * scale));
+    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const w = Math.max(512, Math.floor(innerWidth * 0.5 * dpr));
+    const h = Math.max(512, Math.floor(innerHeight * dpr));
     rtLeft.setSize(w, h);
     rtRight.setSize(w, h);
   }

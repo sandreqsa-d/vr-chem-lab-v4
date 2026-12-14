@@ -1,4 +1,4 @@
-// js/experiment.js — Natural Mid-Reach Depth, Direct Fingertip Button Clicks, Guided Auto-Tilt Toothpaste & Tesla Coil #4
+// js/experiment.js — Fixed Z-Axis Finger Pointing, Gentle Beaker Pour Assist & Direct Fingertip Button Clicks
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -144,7 +144,6 @@ class SculptedDarkHand3D {
       this.pointerDot.material.color.setHex(0x0284c7);
     }
 
-    // Half-extended arm (depth ~0.5) lands ~0.58m out so reaching the beaker feels natural
     const lm0 = slot.points[0];
     const reach = THREE.MathUtils.lerp(0.76, 0.42, THREE.MathUtils.clamp(slot.depth, 0, 1));
     const vx = (lm0.x - 0.5) * 2.55 * hands.tanX() * reach;
@@ -158,12 +157,15 @@ class SculptedDarkHand3D {
     const handScale = 0.42;
     const offset = new THREE.Vector3();
 
+    // FIXED: Mirror Z sign when using front/mirrored camera so pointing toward/away matches your real hand
+    const zSign = hands.mirror ? -1 : 1;
+
     for (let i = 0; i < 21; i++) {
       const p = slot.points[i];
       offset.set(
         (p.x - lm0.x) * hands.aspect * handScale,
         -(p.y - lm0.y) * handScale,
-        ((p.z || 0) - (lm0.z || 0)) * handScale * 0.85
+        ((p.z || 0) - (lm0.z || 0)) * handScale * 1.15 * zSign
       );
       offset.applyQuaternion(camQuat);
       this._pts[i].copy(this._smoothAnchor).add(offset);
@@ -214,7 +216,6 @@ class SculptedDarkHand3D {
     const p6 = this._pts[6];
     const p8 = this._pts[8];
     const rayDir = new THREE.Vector3().subVectors(p8, p6);
-    if (hands.mirror) rayDir.x = -rayDir.x;
     if (rayDir.lengthSq() < 1e-8) rayDir.set(0, 0, -1);
     else rayDir.normalize();
 
@@ -622,7 +623,6 @@ export function createExperiment(vr) {
     btn.userData.onSelect?.();
   }
 
-  // Tilted tablet on the left side facing toward you
   const navBar = new THREE.Group();
   navBar.position.set(-0.68, 0.24, -0.18);
   navBar.rotation.set(-0.18, 0.52, 0);
@@ -790,7 +790,7 @@ export function createExperiment(vr) {
     }
   }
 
-  // ---- 1. სპილოს კბილის პასტა (Guided Glide & Half-Tilt Pour Assist) ----
+  // ---- 1. სპილოს კბილის პასტა (Gentle Pour Assist Only When Brought Over Cylinder) ----
   function buildToothpaste(expRoot) {
     board.setIntro(
       'სპილოს კბილის პასტა',
@@ -866,7 +866,7 @@ export function createExperiment(vr) {
     beaker.returnHomeOnRelease = true;
     containers.push(beaker);
 
-    const pourAnchorLocal = new THREE.Vector3(0.06, cylY + cylSpec.length * 0.5 + 0.055, -0.03);
+    const pourAnchorLocal = new THREE.Vector3(0.055, cylY + cylSpec.length * 0.5 + 0.045, -0.03);
 
     const zoneMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
     const zone = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.16, 28), zoneMat);
@@ -897,15 +897,16 @@ export function createExperiment(vr) {
       update(dt) {
         for (const c of containers) c.update(dt, containers, foamPool);
         const holding = beaker.isHeld || mouseHeld === beaker;
+        // Only assist once you bring the beaker within 15cm of the cylinder so it never glides away from your hand
         const nearCylinder =
           holding &&
-          Math.hypot(beaker.root.position.x - 0, beaker.root.position.z - (-0.03)) < 0.28 &&
-          beaker.root.position.y > cylY * 0.55;
+          Math.hypot(beaker.root.position.x - 0, beaker.root.position.z - (-0.03)) < 0.15 &&
+          beaker.root.position.y > cylY * 0.65;
 
         if (nearCylinder) {
-          beaker.root.position.lerp(pourAnchorLocal, Math.min(1, dt * 8.5));
+          beaker.root.position.lerp(pourAnchorLocal, Math.min(1, dt * 3.0));
           const halfTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.72, 'YXZ'));
-          beaker.root.quaternion.slerp(halfTiltQuat, Math.min(1, dt * 9.0));
+          beaker.root.quaternion.slerp(halfTiltQuat, Math.min(1, dt * 5.0));
         }
 
         zone.visible = !started && holding;
@@ -1790,7 +1791,6 @@ export function createExperiment(vr) {
       const justReleased = !slot.pinch && prevPinch[side];
       prevPinch[side] = slot.pinch;
 
-      // Direct index-fingertip touch on buttons (with cooldown to prevent accidental repeat clicks)
       let touchedBtn = null;
       let bestTouchDist = 0.042;
       for (const btn of navButtons) {
@@ -1810,7 +1810,6 @@ export function createExperiment(vr) {
         continue;
       }
 
-      // Ray + pinch fallback for pointing from slightly farther away
       fingerRaycaster.set(rayOrigin, rayDir);
       const navHits = fingerRaycaster.intersectObjects(navButtons, false);
       if (navHits.length > 0 && navHits[0].distance < 1.3) {
