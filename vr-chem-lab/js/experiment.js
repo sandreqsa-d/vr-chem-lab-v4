@@ -1,4 +1,4 @@
-// js/experiment.js — Direct Touchscreen Finger Buttons (No Laser Beams), Pure Manual Toothpaste & Tesla Coil #4
+// js/experiment.js — Direct Touchscreen Finger Buttons + 3s Center-Dot Gaze Dwell, Manual Toothpaste & Tesla Coil #4
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -6,6 +6,7 @@ import { ContainerSpec, LabContainer, FoamSystem } from './containers.js';
 import { labAudio } from './labAudio.js';
 
 const TABLE_Y = 0.80;
+const GAZE_DWELL_SECONDS = 3.0;
 
 const FINGER_CHAINS = [
   [0, 1, 2, 3, 4],
@@ -103,7 +104,6 @@ class SculptedDarkHand3D {
     this.wristCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 1, 12), this.cuffMat);
     this.group.add(this.wristCuff);
 
-    // Fingertip touch indicator (no laser beam)
     this.touchDot = new THREE.Mesh(
       new THREE.SphereGeometry(0.0095, 12, 12),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
@@ -596,12 +596,56 @@ export function createExperiment(vr) {
   const lastTouchTime = new WeakMap();
   const armedForButton = { Left: null, Right: null };
 
+  // Center-dot gaze dwell state (3.0s -> green ring grows -> switches experiment)
+  const gazeRaycaster = new THREE.Raycaster();
+  let gazeTarget = null;
+  let gazeTimer = 0;
+  let gazeLocked = false;
+
   function triggerNavButton(btn, nowSec) {
     const lastHit = lastTouchTime.get(btn) || 0;
     if (nowSec - lastHit < 0.65) return;
     lastTouchTime.set(btn, nowSec);
     btn.userData.pressAnim = 1.0;
     btn.userData.onSelect?.();
+  }
+
+  function updateGazeMenu(dt, nowSec) {
+    vr.head.updateMatrixWorld();
+    const origin = vr.head.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(vr.head.quaternion).normalize();
+    gazeRaycaster.set(origin, dir);
+
+    const hits = gazeRaycaster.intersectObjects(navButtons, false);
+    if (hits.length > 0 && hits[0].distance < 2.2) {
+      const btn = hits[0].object;
+      btn.material.color.setHex(0x10b981);
+
+      if (gazeTarget !== btn) {
+        gazeTarget = btn;
+        gazeTimer = 0;
+        gazeLocked = false;
+      }
+
+      if (!gazeLocked) {
+        gazeTimer = Math.min(GAZE_DWELL_SECONDS, gazeTimer + dt);
+        const progress = gazeTimer / GAZE_DWELL_SECONDS;
+        vr.setGazeProgress?.(progress);
+        if (progress >= 1) {
+          gazeLocked = true;
+          gazeTimer = 0;
+          vr.setGazeProgress?.(0);
+          triggerNavButton(btn, nowSec);
+        }
+      }
+    } else {
+      gazeTimer = Math.max(0, gazeTimer - dt * 2.0);
+      if (gazeTimer <= 0) {
+        gazeTarget = null;
+        gazeLocked = false;
+      }
+      vr.setGazeProgress?.(gazeTimer / GAZE_DWELL_SECONDS);
+    }
   }
 
   // Ergonomic touchscreen tablet on the left side with generous button hit targets
@@ -1757,6 +1801,8 @@ export function createExperiment(vr) {
       if (btn.userData.lblMesh) btn.userData.lblMesh.position.z = 0.027 - pressOffset;
     }
 
+    updateGazeMenu(dt, nowSec);
+
     const btnWorldPos = new THREE.Vector3();
     const fingerDir = new THREE.Vector3();
 
@@ -1778,7 +1824,6 @@ export function createExperiment(vr) {
       const justReleased = !slot.pinch && prevPinch[side];
       prevPinch[side] = slot.pinch;
 
-      // Direct touchscreen finger interaction on the left tablet (no laser beams or pinches needed)
       let approachBtn = null;
       let bestApproachDist = 0.095;
       for (const btn of navButtons) {
@@ -1900,6 +1945,9 @@ export function createExperiment(vr) {
     },
     leave() {
       labAudio.stopAll();
+      gazeTarget = null;
+      gazeTimer = 0;
+      gazeLocked = false;
       vr.setGazeProgress?.(0);
       if (activeExp) {
         activeExp.dispose();
