@@ -1,4 +1,4 @@
-// js/hands.js — Fixed Handedness, Natural Mid-Reach Depth, Strict Pinch & Low-Lag Tracking
+// js/hands.js — Consistent Mirrored/Rear Handedness, Natural Mid-Reach Depth & Strict Pinch
 const VER = "0.10.14";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
 const MODEL =
@@ -286,13 +286,11 @@ export const hands = {
     const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
     const palmSize = Math.max(dist(0, 9), 0.06);
 
-    // Strict pinch threshold so open/relaxed hands never false-trigger
     const pinchRatio = dist(4, 8) / palmSize;
     slot.pinch = slot.pinch ? pinchRatio < 0.31 : pinchRatio < 0.23;
 
     const rawX = (lm[4].x + lm[8].x) * 0.5;
     const rawY = (lm[4].y + lm[8].y) * 0.5;
-    // Maps ~0.5 at half-extended arm reach for natural beaker interaction
     const rawDepth = Math.min(1, Math.max(0, (palmSize - 0.07) / 0.14));
 
     slot.x = slot._fx.filter(now, rawX);

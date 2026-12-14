@@ -1,4 +1,4 @@
-// js/experiment.js — Fixed Z-Axis Finger Pointing, Gentle Beaker Pour Assist & Direct Fingertip Button Clicks
+// js/experiment.js — Fixed Forward Z-Pointing, Gentle Beaker Pour Assist & Direct Fingertip Button Clicks
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -157,15 +157,14 @@ class SculptedDarkHand3D {
     const handScale = 0.42;
     const offset = new THREE.Vector3();
 
-    // FIXED: Mirror Z sign when using front/mirrored camera so pointing toward/away matches your real hand
-    const zSign = hands.mirror ? -1 : 1;
-
+    // MediaPipe z is relative to wrist (negative toward viewer, positive forward away from viewer).
+    // In camera space (-Z is forward away from cam), +((p.z || 0) - (lm0.z || 0)) maps forward to -Z.
     for (let i = 0; i < 21; i++) {
       const p = slot.points[i];
       offset.set(
         (p.x - lm0.x) * hands.aspect * handScale,
         -(p.y - lm0.y) * handScale,
-        ((p.z || 0) - (lm0.z || 0)) * handScale * 1.15 * zSign
+        ((p.z || 0) - (lm0.z || 0)) * handScale * 1.15
       );
       offset.applyQuaternion(camQuat);
       this._pts[i].copy(this._smoothAnchor).add(offset);
@@ -790,7 +789,7 @@ export function createExperiment(vr) {
     }
   }
 
-  // ---- 1. სპილოს კბილის პასტა (Gentle Pour Assist Only When Brought Over Cylinder) ----
+  // ---- 1. სპილოს კბილის პასტა ----
   function buildToothpaste(expRoot) {
     board.setIntro(
       'სპილოს კბილის პასტა',
@@ -897,7 +896,6 @@ export function createExperiment(vr) {
       update(dt) {
         for (const c of containers) c.update(dt, containers, foamPool);
         const holding = beaker.isHeld || mouseHeld === beaker;
-        // Only assist once you bring the beaker within 15cm of the cylinder so it never glides away from your hand
         const nearCylinder =
           holding &&
           Math.hypot(beaker.root.position.x - 0, beaker.root.position.z - (-0.03)) < 0.15 &&
