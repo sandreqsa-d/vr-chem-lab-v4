@@ -1,4 +1,4 @@
-// js/experiment.js — Fixed Forward Z-Pointing, Gentle Beaker Pour Assist & Direct Fingertip Button Clicks
+// js/experiment.js — Fixed Forward Z-Pointing, Full Assisted Beaker Pour & Direct Fingertip Button Clicks
 import * as THREE from '../vendor/three.module.min.js';
 import { hands } from './hands.js';
 import { ChemicalMix, Reaction } from './chemicalMix.js';
@@ -157,14 +157,13 @@ class SculptedDarkHand3D {
     const handScale = 0.42;
     const offset = new THREE.Vector3();
 
-    // MediaPipe z is relative to wrist (negative toward viewer, positive forward away from viewer).
-    // In camera space (-Z is forward away from cam), +((p.z || 0) - (lm0.z || 0)) maps forward to -Z.
+    // MediaPipe z increases away from camera; in Three.js camera space -Z is away from camera
     for (let i = 0; i < 21; i++) {
       const p = slot.points[i];
       offset.set(
         (p.x - lm0.x) * hands.aspect * handScale,
         -(p.y - lm0.y) * handScale,
-        ((p.z || 0) - (lm0.z || 0)) * handScale * 1.15
+        -((p.z || 0) - (lm0.z || 0)) * handScale * 1.15
       );
       offset.applyQuaternion(camQuat);
       this._pts[i].copy(this._smoothAnchor).add(offset);
@@ -793,7 +792,7 @@ export function createExperiment(vr) {
   function buildToothpaste(expRoot) {
     board.setIntro(
       'სპილოს კბილის პასტა',
-      'აიღეთ KI კატალიზატორის ჭიქა და მიიტანეთ ცილინდრთან — დახრა და ჩასხმა ავტომატურად დაგეხმარებათ.'
+      'აიღეთ KI კატალიზატორის ჭიქა და მიიტანეთ ცილინდრთან — ჭიქა მიუახლოვდება და გადაიხრება ჩასასხმელად.'
     );
 
     const containers = [];
@@ -863,9 +862,10 @@ export function createExperiment(vr) {
       grabbable: true,
     });
     beaker.returnHomeOnRelease = true;
+    beaker.assistPourActive = false;
     containers.push(beaker);
 
-    const pourAnchorLocal = new THREE.Vector3(0.055, cylY + cylSpec.length * 0.5 + 0.045, -0.03);
+    const pourAnchorLocal = new THREE.Vector3(0.055, cylY + cylSpec.length * 0.5 + 0.04, -0.03);
 
     const zoneMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
     const zone = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.16, 28), zoneMat);
@@ -894,18 +894,21 @@ export function createExperiment(vr) {
       containers,
       grabbables: [beaker],
       update(dt) {
-        for (const c of containers) c.update(dt, containers, foamPool);
         const holding = beaker.isHeld || mouseHeld === beaker;
         const nearCylinder =
           holding &&
-          Math.hypot(beaker.root.position.x - 0, beaker.root.position.z - (-0.03)) < 0.15 &&
-          beaker.root.position.y > cylY * 0.65;
+          Math.hypot(beaker.root.position.x - 0, beaker.root.position.z - (-0.03)) < 0.18 &&
+          beaker.root.position.y > cylY * 0.6;
 
-        if (nearCylinder) {
-          beaker.root.position.lerp(pourAnchorLocal, Math.min(1, dt * 3.0));
-          const halfTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.72, 'YXZ'));
-          beaker.root.quaternion.slerp(halfTiltQuat, Math.min(1, dt * 5.0));
+        beaker.assistPourActive = Boolean(nearCylinder && !started);
+
+        if (beaker.assistPourActive) {
+          beaker.root.position.lerp(pourAnchorLocal, Math.min(1, dt * 4.5));
+          const pourTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.32, 'YXZ'));
+          beaker.root.quaternion.slerp(pourTiltQuat, Math.min(1, dt * 6.5));
         }
+
+        for (const c of containers) c.update(dt, containers, foamPool);
 
         zone.visible = !started && holding;
         if (zone.visible) zoneMat.opacity = nearCylinder ? 0.75 : 0.35;
@@ -1837,39 +1840,31 @@ export function createExperiment(vr) {
 
       if (heldByHand[side]) {
         const target = heldByHand[side];
-        const localTarget = desk.worldToLocal(pinchWorld.clone());
-        localTarget.y = Math.max(0.03, localTarget.y);
+        if (!target.assistPourActive) {
+          const localTarget = desk.worldToLocal(pinchWorld.clone());
+          localTarget.y = Math.max(0.03, localTarget.y);
 
-        target.root.position.lerp(localTarget, 0.36);
+          target.root.position.lerp(localTarget, 0.36);
 
-        let autoPourTilt = 0;
-        if (target.isOver && activeExp?.containers) {
-          for (const c of activeExp.containers) {
-            if (c !== target && target.isOver(c)) {
-              autoPourTilt = 1.42;
-              break;
-            }
+          if (slot.points && slot.points.length >= 18) {
+            const wrist = slot.points[0];
+            const indexMcp = slot.points[5];
+            const pinkyMcp = slot.points[17];
+
+            const dx = (pinkyMcp.x - indexMcp.x) * hands.aspect;
+            const dy = pinkyMcp.y - indexMcp.y;
+            const roll = Math.atan2(dy, dx);
+
+            const verticalSpan = wrist.y - indexMcp.y;
+            const forwardTilt = THREE.MathUtils.clamp((0.20 - verticalSpan) * 4.2, -0.35, 1.8);
+
+            const basePitch = target.holdStyle === 'wand' ? -0.45 : 0;
+            const combinedRoll = -roll * 0.85;
+            const targetQuat = new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(basePitch - forwardTilt, 0, combinedRoll, 'YXZ')
+            );
+            target.root.quaternion.slerp(targetQuat, 0.35);
           }
-        }
-
-        if (slot.points && slot.points.length >= 18) {
-          const wrist = slot.points[0];
-          const indexMcp = slot.points[5];
-          const pinkyMcp = slot.points[17];
-
-          const dx = (pinkyMcp.x - indexMcp.x) * hands.aspect;
-          const dy = pinkyMcp.y - indexMcp.y;
-          const roll = Math.atan2(dy, dx);
-
-          const verticalSpan = wrist.y - indexMcp.y;
-          const forwardTilt = THREE.MathUtils.clamp((0.20 - verticalSpan) * 4.2, -0.35, 1.8);
-
-          const basePitch = target.holdStyle === 'wand' ? -0.45 : 0;
-          const combinedRoll = autoPourTilt !== 0 ? autoPourTilt : -roll * 0.85;
-          const targetQuat = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(basePitch - forwardTilt, 0, combinedRoll, 'YXZ')
-          );
-          target.root.quaternion.slerp(targetQuat, 0.35);
         }
         continue;
       }

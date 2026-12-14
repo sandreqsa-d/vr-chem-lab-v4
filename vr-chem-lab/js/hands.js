@@ -1,4 +1,4 @@
-// js/hands.js — Fixed Physical Left/Right Hand Mapping, Natural Mid-Reach Depth & Strict Pinch
+// js/hands.js — Consistent Physical Left/Right Handedness & Low-Jitter Tracking
 const VER = "0.10.14";
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
 const MODEL =
@@ -257,6 +257,7 @@ export const hands = {
       if (!rawLm || rawLm.length < 21) return;
       const lm = this.mirror ? rawLm.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z })) : rawLm;
       const rawSide = handednessList[idx] || (lm[0].x < 0.5 ? "Left" : "Right");
+      // Mirrored front/selfie image reports MediaPipe "Left" for your physical Right hand
       const side = this.mirror ? (rawSide === "Left" ? "Right" : "Left") : rawSide;
 
       if (side === "Left" && !leftLm) leftLm = lm;
