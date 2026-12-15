@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ka">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -12,7 +12,7 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <title>ChemLab VR — Class 10 Chemistry Laboratory</title>
+    <title>ChemLab VR — VIII–XII კლასების ქიმიის ლაბორატორია</title>
     <style>
       * {
         box-sizing: border-box;
@@ -68,7 +68,7 @@
         inset: 0;
         pointer-events: none;
         opacity: 0.08;
-        background-image: url("data:image/svg+xml,%3Csvg width='84' height='96' viewBox='0 0 84 96' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M42 2L80 24V72L42 94L4 72V24L42 2Z' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='42' cy='2' r='3' fill='%2338bdf8'/%3E%3Ccircle cx='80' cy='24' r='3' fill='%2338bdf8'/%3E%3Ccircle cx='4' cy='72' r='3' fill='%2338bdf8'/%3E%3C/svg%3E");
+        background-image: url("data:image/svg+xml,%3Csvg width='84' height='96' viewBox='0 0 84 96' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M42 2L80 24V72L42 94L4 72V24L42 2Z' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='42' cy='2' r='3' fill='%338bdf8'/%3E%3Ccircle cx='80' cy='24' r='3' fill='%338bdf8'/%3E%3Ccircle cx='4' cy='72' r='3' fill='%338bdf8'/%3E%3C/svg%3E");
       }
       .card {
         position: relative;
@@ -98,8 +98,7 @@
         color: #7dd3fc;
         font-size: 12px;
         font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        letter-spacing: 0.04em;
       }
       .title-row {
         display: flex;
@@ -119,13 +118,13 @@
       }
       h1 {
         margin: 0;
-        font-size: clamp(24px, 4vw, 32px);
+        font-size: clamp(22px, 3.8vw, 30px);
         font-weight: 800;
         letter-spacing: -0.02em;
         color: #f8fafc;
       }
       .subtitle {
-        margin: 2px 0 0;
+        margin: 3px 0 0;
         color: #94a3b8;
         font-size: 14.5px;
       }
@@ -141,18 +140,15 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
+        letter-spacing: 0.03em;
         color: #7dd3fc;
         margin-bottom: 8px;
       }
       .selector-label span {
-        color: #64748b;
+        color: #94a3b8;
         font-weight: 600;
-        text-transform: none;
-        letter-spacing: 0;
       }
       .pill-row {
         display: flex;
@@ -187,16 +183,16 @@
       }
       .grade-grid {
         display: grid;
-        grid-template-columns: repeat(6, 1fr);
-        gap: 7px;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 8px;
       }
       @media (max-width: 520px) {
         .grade-grid {
-          grid-template-columns: repeat(4, 1fr);
+          grid-template-columns: repeat(3, 1fr);
         }
       }
       .grade-grid .pill {
-        padding: 7px 6px;
+        padding: 8px 6px;
         text-align: center;
         font-size: 13px;
       }
@@ -214,7 +210,7 @@
       }
       button.launch {
         font:
-          700 16px "Inter",
+          700 15.5px "Inter",
           system-ui,
           sans-serif;
         border: 0;
@@ -307,7 +303,6 @@
         border-color: #fca5a5;
       }
 
-      /* Compact VR Headset Alignment & Exit Bar (top-center, tiny footprint) */
       #vrHud {
         position: fixed;
         top: 6px;
@@ -389,8 +384,8 @@
       <div class="hex-bg"></div>
       <div class="card">
         <div class="badge-row">
-          <span class="badge">⚛ Virtual Science Lab · Grade 10</span>
-          <span id="tracker">Initializing hand sensors…</span>
+          <span class="badge">⚛ ვირტუალური ქიმიის ლაბორატორია · VIII–XII კლასი</span>
+          <span id="tracker">ხელის სენსორების ჩატვირთვა…</span>
         </div>
 
         <div class="title-row">
@@ -413,32 +408,31 @@
             </svg>
           </div>
           <div>
-            <h1>Virtual Chemistry Lab</h1>
+            <h1>ვირტუალური ქიმიის ლაბორატორია</h1>
             <p class="subtitle">
-              Select your subject and grade level to enter the 3D laboratory
-              bench.
+              აირჩიეთ საგანი და კლასი (8–12) 3D ლაბორატორიულ მაგიდასთან გადასასვლელად.
             </p>
           </div>
         </div>
 
         <div class="selector-box">
           <div class="selector-label">
-            1. Subject <span>Only Chemistry is unlocked</span>
+            1. საგანი <span>ხელმისაწვდომია მხოლოდ ქიმია</span>
           </div>
           <div class="pill-row">
             <button type="button" class="pill active" data-subject="chemistry">
-              🧪 Chemistry
+              🧪 ქიმია
             </button>
-            <button type="button" class="pill" disabled title="Locked">
-              ⚡ Physics (Locked)
+            <button type="button" class="pill" disabled title="დაბლოკილია">
+              ⚡ ფიზიკა (დაბლოკილია)
             </button>
-            <button type="button" class="pill" disabled title="Locked">
-              🧬 Biology (Locked)
+            <button type="button" class="pill" disabled title="დაბლოკილია">
+              🧬 ბიოლოგია (დაბლოკილია)
             </button>
           </div>
 
           <div class="selector-label">
-            2. Class (Grade 1 – 12) <span>Only Class 10 is unlocked</span>
+            2. კლასი (VIII–XII კლასები)
           </div>
           <div class="grade-grid" id="gradeGrid"></div>
         </div>
@@ -447,56 +441,45 @@
 
         <div class="actions">
           <button type="button" id="startGlasses" class="launch">
-            🥽 Enter VR Headset Mode
+            🥽 VR სათვალის რეჟიმი
           </button>
           <button type="button" id="startHand" class="launch">
-            🧪 Enter 3D Lab Bench
+            🧪 3D ლაბორატორიის გახსნა
           </button>
         </div>
 
-        <div class="controls-bar">
-          <span
-            >Real-Life Walk: <code>Step</code> or
-            <code>Lean Forward/Back</code> in VR</span
-          >
-          <span>Bench Walk: <code>W A S D</code> / <code>Pad</code></span>
-          <span
-            >Hands: <code>Pinch</code> + <code>Tilt Wrist</code> to pour</span
-          >
-        </div>
-      </div>
     </div>
 
     <div id="hudTop">
       <div class="hud-group">
         <button type="button" id="exit" class="hud-btn danger">
-          ✕ Exit Lab
+          ✕ გამოსვლა
         </button>
         <button type="button" id="btnFullscreen" class="hud-btn">
-          ⛶ Fullscreen
+          ⛶ სრული ეკრანი
         </button>
         <button type="button" data-cam="front" class="hud-btn active">
-          Front Bench
+          წინა ხედი
         </button>
-        <button type="button" data-cam="left" class="hud-btn">Left Side</button>
+        <button type="button" data-cam="left" class="hud-btn">მარცხენა</button>
         <button type="button" data-cam="right" class="hud-btn">
-          Right Side
+          მარჯვენა
         </button>
         <button type="button" data-cam="closeup" class="hud-btn">
-          Close-Up
+          ახლო ხედი
         </button>
       </div>
     </div>
 
     <div id="vrHud">
-      <button type="button" id="vrExit">✕ Exit</button>
+      <button type="button" id="vrExit">✕ გამოსვლა</button>
       <button type="button" id="eyeWider">Eyes ◀▶</button>
       <span id="alignVal">Align: 4.5</span>
       <button type="button" id="eyeCloser">Eyes ▶◀</button>
-      <button type="button" id="vrCenter">Recenter</button>
+      <button type="button" id="vrCenter">ცენტრირება</button>
     </div>
 
-    <div id="walkPad" aria-label="Move around room">
+    <div id="walkPad" aria-label="მიმოხედვა და პოზიცია">
       <div></div>
       <button type="button" class="walk-btn" data-move="fwd">▲</button>
       <div></div>
@@ -507,16 +490,26 @@
 
     <video id="camPip" playsinline muted autoplay></video>
 
-    <script>
+   <script>
+      const ROMAN_GRADES = {
+        8: "VIII",
+        9: "IX",
+        10: "X",
+        11: "XI",
+        12: "XII",
+      };
+      const ACTIVE_GRADE = 10;
       const grid = document.getElementById("gradeGrid");
-      for (let g = 1; g <= 12; g++) {
+      for (let g = 8; g <= 12; g++) {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "pill" + (g === 10 ? " active" : "");
-        btn.textContent = `Class ${g}`;
-        if (g !== 10) {
+        const isCurrent = g === ACTIVE_GRADE;
+        btn.className = "pill" + (isCurrent ? " active" : "");
+        btn.dataset.grade = String(g);
+        btn.textContent = `მე${g} კლასი (${ROMAN_GRADES[g]})`;
+        if (!isCurrent) {
           btn.disabled = true;
-          btn.title = "Locked";
+          btn.title = "დაბლოკილია";
         }
         grid.appendChild(btn);
       }
