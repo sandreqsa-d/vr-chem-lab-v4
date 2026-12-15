@@ -1,4 +1,4 @@
-// js/main.js — Main Entry Point for VR ChemLab (Console Dashboard + Dual-Hand & Gaze Controls)
+// js/main.js — Main Entry Point for VR ChemLab (Georgian UI, 8th–12th Grade Selector & Dual-Hand/Gaze Controls)
 import * as THREE from '../vendor/three.module.min.js';
 import { createVR } from './vr.js';
 import { buildRoom } from './room.js';
@@ -26,7 +26,7 @@ try {
     };
   });
 
-  // Mobile/touch walk D-pad
+  // Mobile/touch D-pad
   document.querySelectorAll('[data-move]').forEach((btn) => {
     const dir = btn.dataset.move;
     const setDir = (active) => {
@@ -59,7 +59,7 @@ try {
     };
   }
   if ($('vrCenter')) $('vrCenter').onclick = () => vr.recenter();
-  if ($('vrExit')) $('vrExit').onclick = () => endSession('VR Lab session ended.');
+  if ($('vrExit')) $('vrExit').onclick = () => endSession('VR ლაბორატორიის სესია დასრულდა.');
   if ($('btnFullscreen')) {
     $('btnFullscreen').onclick = () => {
       if (!document.fullscreenElement) {
@@ -92,7 +92,7 @@ try {
       if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
         try {
           if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') {
-            $('note').textContent = 'Motion access denied: drag screen to look around.';
+            $('note').textContent = 'მოძრაობის სენსორზე წვდომა არ არის: მიმოიხედეთ ეკრანის გადასმით.';
           }
         } catch { }
       }
@@ -131,7 +131,7 @@ try {
       setTimeout(() => window.scrollTo(0, 1), 120);
     } catch (err) {
       console.error(err);
-      $('note').textContent = `Launch error: ${err.message}`;
+      $('note').textContent = `გაშვების შეცდომა: ${err.message}`;
     }
   }
 
@@ -153,15 +153,15 @@ try {
 
   $('startGlasses').onclick = () => begin(true);
   $('startHand').onclick = () => begin(false);
-  $('exit').onclick = () => endSession('Lab session ended.');
+  $('exit').onclick = () => endSession('ლაბორატორიის სესია დასრულდა.');
 
   hands
     .preload()
     .then(() => {
-      $('tracker').textContent = 'Hand Sensors Ready ✓';
+      $('tracker').textContent = 'ხელის სენსორები მზადაა ✓';
     })
     .catch(() => {
-      $('tracker').textContent = 'Mouse / Touch / VR Controls Ready ✓';
+      $('tracker').textContent = 'შეხება / მაუსი / VR მზადაა ✓';
     });
 
   let last = performance.now();
@@ -177,5 +177,5 @@ try {
   });
 } catch (err) {
   console.error(err);
-  if ($('note')) $('note').textContent = `Startup error: ${err.message}`;
+  if ($('note')) $('note').textContent = `ჩატვირთვის შეცდომა: ${err.message}`;
 }
